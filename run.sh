@@ -32,7 +32,40 @@ trap 'rm -rf "$LOCK"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
+source ~/brookcam/brookcam.env   # for CAMERA_IP
+
+# Wait until both YouTube and the camera answer, several checks in a row.
+# After a reboot the network can come up and then drop again for a moment
+# while the interfaces settle, so a single success is not enough: on
+# Dec 14 one googleapis check passed and the token refresh and camera
+# connection both failed a second later. nc is used for the camera because
+# it is Apple-signed and so has Local Network access from Terminal (see
+# check-camera.sh). Gives up after ~3 minutes and tries anyway.
+wait_for_network() {
+  local ok=0 waited=0
+  while (( ok < 3 )); do
+    if curl -s -o /dev/null -m 3 https://www.googleapis.com/generate_204 &&
+       nc -z -G 3 -w 3 "$CAMERA_IP" 554 2> /dev/null; then
+      ok=$(( ok + 1 ))
+    else
+      ok=0
+      (( waited == 0 )) && echots "waiting for network and camera..."
+    fi
+    (( ok < 3 )) || break
+    sleep 2
+    waited=$(( waited + 2 ))
+    if (( waited >= 180 )); then
+      echots "WARNING: network/camera still not reachable after ${waited}s, trying anyway"
+      return
+    fi
+  done
+  (( waited > 4 )) && echots "network and camera up after ${waited}s"
+  return 0
+}
+
 while true; do
+  wait_for_network
+
   echots "Creating broadcast..."
   if bash "$SCRIPT_DIR/create-broadcast.sh"; then
     echots "Broadcast ready, waiting 5s for YouTube to process..."

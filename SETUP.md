@@ -220,7 +220,7 @@ tail -f ~/Library/Logs/brookcam.log
 
 The wrappers tee to `~/Library/Logs/brookcam.log` and `brookcam-watchdog.log`, the same files the launchd agents used, so output is both visible in the windows and greppable afterwards. Each truncates itself past ~50MB.
 
-The wrappers wait for the network before starting. Login Items fire before WiFi/Ethernet is up, and `run.sh` treats a sub-30-second exit as a network problem and sleeps 5 minutes — so without the wait, every reboot cost a five minute outage. The signature of that race in the log is the *token refresh* failing alongside the camera: `googleapis.com` is not a LAN address, so if it fails too, the problem is that the network is not up yet, not Local Network privacy.
+`run.sh` waits for the network before each attempt (`wait_for_network`): both `googleapis.com` and the camera's RTSP port must answer three checks in a row, because right after boot the network can come up and drop again for a moment. Login Items fire before WiFi/Ethernet is up, and `run.sh` treats a sub-30-second exit as a network problem and sleeps 5 minutes — so without the wait, every reboot cost a five minute outage. (`watchdog.command` still has its own simpler wait, which is fine since it only needs the internet.) The signature of that race in the log is the *token refresh* failing alongside the camera: `googleapis.com` is not a LAN address, so if it fails too, the problem is that the network is not up yet, not Local Network privacy.
 
 Also note that `run.sh` sleeps 5 seconds between creating the broadcast and starting ffmpeg, so "ffmpeg NOT running" in a single `status.sh` sample is not conclusive. Check twice.
 

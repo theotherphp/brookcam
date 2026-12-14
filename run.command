@@ -28,18 +28,8 @@ redact() {
 }
 
 main() {
-  # Login Items fire before WiFi/Ethernet is up. Without this wait the first
-  # attempt fails instantly and run.sh treats a sub-30s exit as a network
-  # problem and sleeps 5 minutes — turning a reboot into a 5 minute outage.
-  for i in $(seq 1 90); do
-    if curl -s -o /dev/null -m 3 https://www.googleapis.com/generate_204; then
-      [[ $i -gt 1 ]] && echo "network up after $(( i * 2 ))s" | ts '[%Y-%m-%d %H:%M:%S %Z]'
-      break
-    fi
-    [[ $i -eq 1 ]] && echo "waiting for network..." | ts '[%Y-%m-%d %H:%M:%S %Z]'
-    sleep 2
-  done
-
+  # Login Items fire before WiFi/Ethernet is up; run.sh waits for the network
+  # and camera before each attempt (wait_for_network).
   ./run.sh
 }
 
