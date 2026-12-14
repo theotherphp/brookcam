@@ -21,12 +21,17 @@ echo
 
 echo "=== conflict check ==="
 # Both mechanisms at once means two run.sh loops fighting over one stream key.
+# The launchd route was removed (Login Items only), but leftover agents from
+# it would start a second copy at every login.
 if launchctl list 2> /dev/null | grep -q com.brookcam; then
-  echo "  WARNING: launchd agents are ALSO loaded:"
+  echo "  WARNING: old launchd agents are still loaded:"
   launchctl list | grep com.brookcam | sed 's/^/    /'
-  echo "  Run ./install-launchd.sh uninstall if you are using Login Items."
+  echo "  Remove them with:"
+  echo "    launchctl bootout gui/\$(id -u)/com.brookcam.stream"
+  echo "    launchctl bootout gui/\$(id -u)/com.brookcam.watchdog"
+  echo "    rm ~/Library/LaunchAgents/com.brookcam.*.plist"
 else
-  echo "  no launchd agents loaded (expected for the Login Items route)"
+  echo "  no leftover launchd agents"
 fi
 n=$(pgrep -f 'run\.sh' | wc -l | tr -d ' ')
 [[ "$n" -gt 1 ]] && echo "  WARNING: $n copies of run.sh are running"

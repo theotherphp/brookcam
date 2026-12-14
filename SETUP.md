@@ -122,22 +122,15 @@ When YouTube closes the RTMP connection on its end, ffmpeg exits with `Broken pi
 
 ### Running the scripts
 
-- The normal configuration is the two launchd agents installed by `install-launchd.sh` (see "Surviving a reboot" below). They start at login and restart the scripts if they exit.
-- To debug by hand, stop the agents first so launchd does not restart them underneath you:
-
-```bash
-launchctl bootout gui/$(id -u)/com.brookcam.watchdog
-launchctl bootout gui/$(id -u)/com.brookcam.stream
-```
-
-  Then run `./run.sh` and `./watchdog.sh` in separate terminal tabs (e.g. in tmux or via macOS Screen Sharing over Tailscale). Ctrl-C stops the foreground script; because both run in the foreground of their own terminal, they are independent and can be stopped/restarted individually. Stop the watchdog when examining logs so it does not restart ffmpeg mid-investigation.
-- `launchctl kickstart -k gui/$(id -u)/com.brookcam.stream` restarts the stream agent in place.
+- At login, Login Items open `run.command` and `watchdog.command` in Terminal (see "Surviving a reboot" below). Each runs its script in the foreground of its own window, so they can be stopped and restarted independently.
+- To restart the stream, close the `run.command` window (that stops ffmpeg too) and double-click `~/brookcam/run.command`. `run.sh` holds a lock, so a second copy started while one is running exits with `ERROR: run.sh is already running`.
+- To debug by hand, close the windows and run `./run.sh` and `./watchdog.sh` in separate terminal tabs (e.g. via macOS Screen Sharing over Tailscale). Stop the watchdog when examining logs so it does not restart ffmpeg mid-investigation.
 
 ---
 
 ## Surviving a reboot
 
-The Mac mini loses power and reboots occasionally. Four things have to be true for the stream to come back without anyone logging in over Tailscale.
+The Mac mini loses power and reboots occasionally. Three things have to be true for the stream to come back without anyone logging in over Tailscale.
 
 ### 1. The Mac powers itself back on
 
@@ -155,80 +148,34 @@ This is not optional. ffmpeg needs a logged-in Aqua session for two reasons: `h2
 
 **FileVault must be off**, or the Mac will sit at the unlock screen after a power cut and never reach the desktop. Automatic login is disabled while FileVault is enabled.
 
-### 3. The launchd agents are installed
+### 3. Login Items start the scripts in Terminal
 
-```bash
-cd ~/brookcam
-./install-launchd.sh
-```
-
-This writes `~/Library/LaunchAgents/com.brookcam.{stream,watchdog}.plist` and starts them. They run as the `gm` user in the Aqua session, with `RunAtLoad` (start at login) and `KeepAlive` (restart if the script exits). Logs go to `~/Library/Logs/brookcam.log` and `~/Library/Logs/brookcam-watchdog.log`.
-
-Do not run the installer with `sudo` — per-user agents are the whole point.
-
-To go back to running by hand: `./install-launchd.sh uninstall`.
-
-### 4. Local Network permission is granted to the launchd job
-
-This is the step that failed in March, and it is the one that is genuinely awkward. Since macOS Sequoia a process needs permission to reach devices on the local network, and the permission is attributed to the **responsible process**. Start the stream from Terminal and Terminal.app is responsible — it already has the grant, which is why running by hand works. Under launchd the binary itself is responsible and starts with no grant, so the RTSP connection times out with nothing in the log to explain it.
-
-**First, confirm that permissions are actually the problem.** Run the diagnostic both ways, in a GUI Terminal via Screen Sharing (not over ssh — an ssh session has its own permission context and will mislead you):
-
-```bash
-cd ~/brookcam
-./check-camera.sh              # probes the camera from your Terminal
-./check-camera.sh --as-agent   # probes it from a throwaway LaunchAgent
-```
-
-Read the two results together:
-
-| Terminal | LaunchAgent | Meaning |
-| --- | --- | --- |
-| ok | ok | Permissions are fine; the stream failure is something else |
-| ok | fail | Local Network privacy — continue below |
-| fail | fail | The camera is off, `CAMERA_IP` is wrong, or the network is down |
-
-**A blocked connection does not look like a permission error.** macOS synthesises `No route to host` (`EHOSTUNREACH`) or `Network is unreachable` (`ENETUNREACH`) instead of admitting the denial, so a denied ffmpeg is indistinguishable from an unplugged camera if you only read the ffmpeg log. This is why `check-camera.sh` probes with `nc` as well: `/usr/bin/nc` is an Apple-signed system binary and Homebrew's `ffmpeg` is not, and **the permission is granted per binary**. `nc` reaching the camera while `ffmpeg` gets "no route to host" from the same LaunchAgent at the same moment is proof of a privacy block — both cannot be true of the network at once.
-
-**To grant it:** open System Settings > Privacy & Security > **Local Network** and look for an entry named `ffmpeg`, `bash`, or `com.brookcam.stream`. Enable it, then restart the agent:
-
-```bash
-launchctl kickstart -k gui/$(id -u)/com.brookcam.stream
-```
-
-An entry only appears *after* the process has tried and been denied, so install the agents and let them fail once before looking. There is no command-line way to grant this — `tccutil` only supports `reset SERVICE BUNDLE_ID`, and `ffmpeg` is a bare Unix binary with no bundle identifier. If the entry never shows up, or the toggle does not stick, do not keep fighting it: use the Terminal route below. It is not a hack, it is the same mechanism that already works today.
-
-### The Terminal route (reliable, and probably what you want)
-
-Terminal.app has a bundle identifier and already holds the Local Network grant. Launching the scripts through it sidesteps the whole problem.
-
-**Do not add Terminal.app itself to Login Items** — that just opens an empty window. Add the two `.command` files; macOS opens `.command` documents with Terminal.app, which is the entire point:
-
-1. Run `./install-launchd.sh uninstall` first, so both mechanisms are not starting ffmpeg at once
-2. System Settings > General > **Login Items & Extensions**
-3. Under "Open at Login", click **+** and add:
+1. System Settings > General > **Login Items & Extensions**
+2. Under "Open at Login", click **+** and add:
    - `~/brookcam/run.command`
    - `~/brookcam/watchdog.command`
-4. Log out and back in — two Terminal windows should open and start streaming
+3. Log out and back in — two Terminal windows should open and start streaming
 
-Checking whether it is actually running: `grep brookcam` will **not** find it. `run.command` execs `./run.sh` with a relative path, and ffmpeg's arguments are the RTSP and RTMP URLs, so neither command line contains the string "brookcam" — the only matches are the `login -pf brookcam` processes behind each Terminal window. Use:
+**Do not add Terminal.app itself to Login Items** — that just opens an empty window. Add the two `.command` files; macOS opens `.command` documents with Terminal.app, which is the entire point.
+
+**Why Terminal and not launchd.** Since macOS Sequoia a process needs permission to reach devices on the local network, and the permission is attributed to the **responsible process**. Started from Terminal, Terminal.app is responsible, and it holds the grant. Started by launchd, the bare `ffmpeg` binary is responsible and has no grant, and there is no reliable way to give it one: an entry only appears in Privacy & Security after a denial, and `tccutil` cannot grant to a binary with no bundle identifier. An earlier version used launchd agents (`install-launchd.sh`, removed in Dec 2026) and hit exactly this. The trade-off is losing launchd's `KeepAlive`; in practice `run.sh` and `watchdog.sh` loop forever and only stop if someone closes the window.
+
+If the first Terminal launch prompts about allowing access to devices on the local network, say yes. If it was denied at some point, toggle Terminal back on in System Settings > Privacy & Security > Local Network. (`tccutil reset LocalNetwork com.apple.Terminal` is reported to re-trigger the prompt, but the exact service name was not verified here — use the UI if tccutil rejects it.)
+
+**A blocked connection does not look like a permission error.** macOS synthesises `No route to host` (`EHOSTUNREACH`) or `Network is unreachable` (`ENETUNREACH`) instead of admitting the denial, so a denied ffmpeg is indistinguishable from an unplugged camera if you only read the ffmpeg log. `./check-camera.sh` (run in a GUI Terminal, not over ssh) tells them apart: it probes with `nc` as well, and `/usr/bin/nc` is Apple-signed while Homebrew's `ffmpeg` is not, and **the permission is granted per binary**. `nc` reaching the camera while `ffmpeg` gets "no route to host" at the same moment is proof of a privacy block.
+
+**Checking whether it is running:** `grep brookcam` will **not** find it. `run.command` execs `./run.sh` with a relative path, and ffmpeg's arguments are the RTSP and RTMP URLs, so neither command line contains the string "brookcam". Use `./status.sh`, or:
 
 ```bash
 pgrep -fl 'run\.sh|watchdog\.sh' ; pgrep -x ffmpeg
 tail -f ~/Library/Logs/brookcam.log
 ```
 
-The wrappers tee to `~/Library/Logs/brookcam.log` and `brookcam-watchdog.log`, the same files the launchd agents used, so output is both visible in the windows and greppable afterwards. Each truncates itself past ~50MB.
+The wrappers tee to `~/Library/Logs/brookcam.log` and `brookcam-watchdog.log`, so output is both visible in the windows and greppable afterwards. Each truncates itself past ~50MB.
 
 `run.sh` waits for the network before each attempt (`wait_for_network`): both `googleapis.com` and the camera's RTSP port must answer three checks in a row, because right after boot the network can come up and drop again for a moment. Login Items fire before WiFi/Ethernet is up, and `run.sh` treats a sub-30-second exit as a network problem and sleeps 5 minutes — so without the wait, every reboot cost a five minute outage. (`watchdog.command` still has its own simpler wait, which is fine since it only needs the internet.) The signature of that race in the log is the *token refresh* failing alongside the camera: `googleapis.com` is not a LAN address, so if it fails too, the problem is that the network is not up yet, not Local Network privacy.
 
 Also note that `run.sh` sleeps 5 seconds between creating the broadcast and starting ffmpeg, so "ffmpeg NOT running" in a single `status.sh` sample is not conclusive. Check twice.
-
-**Do not run `install-launchd.sh` while the Login Items are in place.** The two mechanisms are alternatives. Both running means two `run.sh` loops competing for one camera and one stream key, which produces exactly the "video unavailable" failure described above.
-
-The trade-off is that you lose launchd's `KeepAlive`, so nothing restarts the script if it is killed outright. In practice `run.sh` and `watchdog.sh` loop forever and only stop if someone closes the window, and the visible Terminal windows are arguably easier to check over Screen Sharing than a log file.
-
-If the first Terminal launch prompts about allowing access to devices on the local network, say yes. If it was denied at some point, toggle Terminal back on in System Settings > Privacy & Security > Local Network. (`tccutil reset LocalNetwork com.apple.Terminal` is reported to re-trigger the prompt, but the exact service name was not verified here — use the UI if tccutil rejects it.)
 
 ### Credentials in logs
 
@@ -253,6 +200,5 @@ The honest test is a real reboot, done while you are on site or on Tailscale:
 ```bash
 sudo reboot
 # wait ~2 minutes, then
-launchctl list | grep brookcam
-tail -20 ~/Library/Logs/brookcam.log
+./status.sh
 ```

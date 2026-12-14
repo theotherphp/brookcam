@@ -1,63 +1,13 @@
 #!/bin/bash
 # Diagnose why ffmpeg cannot open the camera.
 #
-#   ./check-camera.sh             probe from this shell
-#   ./check-camera.sh --as-agent  probe from a throwaway LaunchAgent
-#
-# The point is the comparison. Run it both ways in a GUI Terminal (Screen
-# Sharing, not ssh). If the direct run reaches the camera and the --as-agent
-# run does not, the difference is macOS Local Network privacy, because
-# nothing else about the two runs differs. If both fail the same way, the
-# problem is the network or the camera, and launchd is innocent.
+# Run it in a GUI Terminal (Screen Sharing, not ssh — an ssh session has its
+# own Local Network permission context and will mislead you). It probes the
+# internet, the camera's RTSP port with nc, and the RTSP stream with ffprobe,
+# and says which of network, camera, or macOS Local Network privacy is to
+# blame.
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-
-if [[ "${1:-}" == "--as-agent" ]]; then
-  LABEL=com.brookcam.probe
-  PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
-  LOG="$HOME/Library/Logs/brookcam-probe.log"
-  DOMAIN="gui/$(id -u)"
-
-  if command -v brew > /dev/null 2>&1; then BREW_BIN="$(brew --prefix)/bin"; else BREW_BIN=/opt/homebrew/bin; fi
-
-  rm -f "$LOG"
-  cat > "$PLIST" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-	<key>Label</key><string>$LABEL</string>
-	<key>ProgramArguments</key>
-	<array><string>/bin/bash</string><string>$SCRIPT_DIR/check-camera.sh</string></array>
-	<key>WorkingDirectory</key><string>$SCRIPT_DIR</string>
-	<key>EnvironmentVariables</key>
-	<dict><key>PATH</key><string>$BREW_BIN:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
-	<key>RunAtLoad</key><true/>
-	<key>LimitLoadToSessionType</key><string>Aqua</string>
-	<key>StandardOutPath</key><string>$LOG</string>
-	<key>StandardErrorPath</key><string>$LOG</string>
-</dict>
-</plist>
-PLIST
-
-  launchctl bootout "$DOMAIN/$LABEL" 2> /dev/null
-  launchctl bootstrap "$DOMAIN" "$PLIST" || { echo "could not load probe agent"; exit 1; }
-
-  echo "Running probe as a LaunchAgent..."
-  for _ in $(seq 1 30); do
-    sleep 1
-    launchctl print "$DOMAIN/$LABEL" 2> /dev/null | grep -q "state = running" || break
-  done
-  sleep 1
-
-  echo "----- output from the LaunchAgent -----"
-  cat "$LOG" 2> /dev/null || echo "(no output — the agent produced nothing)"
-  echo "--------------------------------------"
-
-  launchctl bootout "$DOMAIN/$LABEL" 2> /dev/null
-  rm -f "$PLIST"
-  exit 0
-fi
 
 ENV_PATH="$SCRIPT_DIR/brookcam.env"
 [[ -f "$ENV_PATH" ]] || ENV_PATH=~/brookcam/brookcam.env
@@ -123,18 +73,13 @@ elif [[ "$lan" == ok ]] && echo "$probe_out" | grep -qE "$blocked_signature"; th
   echo "nc is an Apple-signed system binary; Homebrew ffmpeg is not, and the"
   echo "permission is granted per binary."
   echo
-  echo "Fix: System Settings > Privacy & Security > Local Network, enable the"
-  echo "entry for ffmpeg (it appears only after a denial like this one), then"
-  echo "  launchctl kickstart -k gui/\$(id -u)/com.brookcam.stream"
-  echo "If no entry appears, use the Terminal route — see SETUP.md."
+  echo "Fix: System Settings > Privacy & Security > Local Network, enable"
+  echo "Terminal, then close the run.command window and open it again."
   echo
   echo "$probe_out" | sed 's/^/  /'
 elif [[ "$internet" == ok && "$lan" == fail ]]; then
   echo "The internet is reachable but the camera is not, and nc cannot reach it"
   echo "either. Most likely the camera is powered off, or CAMERA_IP is wrong."
-  echo "Confirm by running this same script directly in a GUI Terminal:"
-  echo "  - works in Terminal, fails as agent -> permission problem after all"
-  echo "  - fails both ways                   -> camera or network problem"
 elif [[ "$internet" == fail ]]; then
   echo "No internet either, so this is a plain network outage, not permissions."
   echo "The club's router does this overnight; run.sh retries every 5 minutes."

@@ -5,10 +5,10 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 echots() { echo "$*" | ts '[%Y-%m-%d %H:%M:%S %Z]'; }
 
-# Only one run.sh at a time. Two copies (e.g. launchd agents and Login Items
-# both active, or a second run.command started by hand) fight over the camera
-# and stream key, and create competing broadcasts. mkdir is atomic, so it
-# works as a lock without flock (which macOS lacks). A lock left behind by a
+# Only one run.sh at a time. Two copies (e.g. a second run.command started
+# by hand, or a Terminal window restored at login alongside the Login Item)
+# fight over the camera and stream key, and create competing broadcasts.
+# mkdir is atomic, so it works as a lock without flock (which macOS lacks). A lock left behind by a
 # run.sh that died without cleaning up is detected by its PID and replaced.
 LOCK=/tmp/brookcam-run.lock
 acquire_lock() {
