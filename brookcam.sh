@@ -1,14 +1,10 @@
 #!/bin/bash
 # Shell script to upload from Reolink E1 Pro to YouTube Live
 
-ENV_PATH=~/brookcam/brookcam.env
-if [[ ! -f "$ENV_PATH" ]]; then
-  echo "env file not found"
-  exit 1
-fi
-source $ENV_PATH
+source "$(dirname "$0")/lib.sh"
+load_env
 
-echo "Starting video upload" | ts '[%Y-%m-%d %H:%M:%S %Z]'
+echots "Starting video upload"
 
 # RTSP input: TCP transport, generate clean timestamps, drop corrupt frames
 # Video input: Reolink E1 Pro main stream (h264Preview_01_main)

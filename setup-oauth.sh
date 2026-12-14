@@ -11,8 +11,8 @@
 
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-ENV_FILE="$SCRIPT_DIR/brookcam.env"
+source "$(dirname "$0")/lib.sh"
+ENV_FILE="$BROOKCAM_ENV"
 REDIRECT_URI="http://127.0.0.1:8085"
 SCOPE="https://www.googleapis.com/auth/youtube"
 

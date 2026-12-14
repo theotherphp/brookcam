@@ -1,14 +1,9 @@
 #!/bin/bash
-# Watchdog: polls YouTube every 60s and restarts ffmpeg if the stream is down
+# Watchdog: polls YouTube every 5 minutes and restarts ffmpeg if the stream
+# is down, with a Pushover alert after three failures in a row.
 
-ENV_PATH=~/brookcam/brookcam.env
-if [[ ! -f "$ENV_PATH" ]]; then
-  echo "env file not found"
-  exit 1
-fi
-source "$ENV_PATH"
-
-echots() { echo "$*" | ts '[%Y-%m-%d %H:%M:%S %Z]'; }
+source "$(dirname "$0")/lib.sh"
+load_env
 
 notify() {
   curl -s \

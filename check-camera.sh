@@ -7,15 +7,8 @@
 # and says which of network, camera, or macOS Local Network privacy is to
 # blame.
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-
-ENV_PATH="$SCRIPT_DIR/brookcam.env"
-[[ -f "$ENV_PATH" ]] || ENV_PATH=~/brookcam/brookcam.env
-if [[ ! -f "$ENV_PATH" ]]; then
-  echo "FAIL: env file not found ($ENV_PATH)"
-  exit 1
-fi
-source "$ENV_PATH"
+source "$(dirname "$0")/lib.sh"
+load_env
 
 echo "context : uid=$(id -u) user=$(id -un) HOME=$HOME"
 echo "ffmpeg  : $(command -v ffmpeg || echo 'NOT FOUND — check PATH')"

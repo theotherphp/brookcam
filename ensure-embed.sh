@@ -12,39 +12,24 @@
 
 set -euo pipefail
 
-echots() { echo "embed: $*" | ts '[%Y-%m-%d %H:%M:%S %Z]'; }
+source "$(dirname "$0")/lib.sh"
+LOG_TAG="embed: "
+load_env
 
-ENV_PATH=~/brookcam/brookcam.env
-source "$ENV_PATH"
-
-API_BASE="https://www.googleapis.com/youtube/v3"
 POLL=15            # seconds between checks
 TIMEOUT=900        # give up if not live after this long
 STABLE_NEEDED=4    # consecutive "true while live" checks before exiting
 
-ACCESS_TOKEN=$(curl -s -X POST "https://oauth2.googleapis.com/token" \
-  -d "client_id=$YOUTUBE_CLIENT_ID" \
-  -d "client_secret=$YOUTUBE_CLIENT_SECRET" \
-  -d "refresh_token=$YOUTUBE_REFRESH_TOKEN" \
-  -d "grant_type=refresh_token" | jq -r '.access_token // empty')
-if [[ -z "$ACCESS_TOKEN" ]]; then
-  echots "WARNING: token refresh failed, cannot set embedding"
-  exit 1
-fi
-auth_header="Authorization: Bearer $ACCESS_TOKEN"
+yt_auth || exit 1
 
 # Prints the ID of the broadcast that is actually live, or nothing.
 live_id() {
-  curl -s -G "$API_BASE/liveBroadcasts" -H "$auth_header" \
-    --data-urlencode "part=id,status" \
-    --data-urlencode "broadcastStatus=active" |
+  yt_get liveBroadcasts part=id,status broadcastStatus=active |
     jq -r '[.items[]? | select(.status.lifeCycleStatus == "live")][0].id // empty'
 }
 
 video_status() {
-  curl -s -G "$API_BASE/videos" -H "$auth_header" \
-    --data-urlencode "part=status" --data-urlencode "id=$1" |
-    jq -c '.items[0].status // empty'
+  yt_get videos part=status id="$1" | jq -c '.items[0].status // empty'
 }
 
 # videos.update replaces the whole status part, so send back the current
@@ -56,8 +41,7 @@ set_embeddable() {
        | {privacyStatus, embeddable, license, publicStatsViewable,
           selfDeclaredMadeForKids: (.selfDeclaredMadeForKids // false)}
        | with_entries(select(.value != null)))}')
-  curl -s -X PUT "$API_BASE/videos?part=status" \
-    -H "$auth_header" -H "Content-Type: application/json" -d "$body" |
+  yt_send PUT "videos?part=status" "$body" |
     jq -r '.status.embeddable // (.error.message // "unknown error")'
 }
 

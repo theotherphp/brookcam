@@ -2,14 +2,14 @@
 # Usage: ./run.sh         Start brookcam (Ctrl-C to stop)
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-
-echots() { echo "$*" | ts '[%Y-%m-%d %H:%M:%S %Z]'; }
+source "$SCRIPT_DIR/lib.sh"
 
 # Only one run.sh at a time. Two copies (e.g. a second run.command started
 # by hand, or a Terminal window restored at login alongside the Login Item)
 # fight over the camera and stream key, and create competing broadcasts.
-# mkdir is atomic, so it works as a lock without flock (which macOS lacks). A lock left behind by a
-# run.sh that died without cleaning up is detected by its PID and replaced.
+# mkdir is atomic, so it works as a lock without flock (which macOS lacks).
+# A lock left behind by a run.sh that died without cleaning up is detected
+# by its PID and replaced.
 LOCK=/tmp/brookcam-run.lock
 acquire_lock() {
   mkdir "$LOCK" 2> /dev/null && echo $$ > "$LOCK/pid"
@@ -32,7 +32,7 @@ trap 'rm -rf "$LOCK"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
-source ~/brookcam/brookcam.env   # for CAMERA_IP
+load_env   # for CAMERA_IP
 
 # Wait until both YouTube and the camera answer, several checks in a row.
 # After a reboot the network can come up and then drop again for a moment

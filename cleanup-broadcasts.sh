@@ -15,27 +15,16 @@
 
 set -euo pipefail
 
-echots() { echo "cleanup: $*" | ts '[%Y-%m-%d %H:%M:%S %Z]'; }
+source "$(dirname "$0")/lib.sh"
+LOG_TAG="cleanup: "
+load_env
 
-ENV_PATH=~/brookcam/brookcam.env
-source "$ENV_PATH"
-
-API_BASE="https://www.googleapis.com/youtube/v3"
 KEEP_DAYS="${YOUTUBE_KEEP_DAYS:-7}"
 MAX_DELETES=30
 DRY_RUN=false
 [[ "${1:-}" == "--dry-run" ]] && DRY_RUN=true
 
-ACCESS_TOKEN=$(curl -s -X POST "https://oauth2.googleapis.com/token" \
-  -d "client_id=$YOUTUBE_CLIENT_ID" \
-  -d "client_secret=$YOUTUBE_CLIENT_SECRET" \
-  -d "refresh_token=$YOUTUBE_REFRESH_TOKEN" \
-  -d "grant_type=refresh_token" | jq -r '.access_token // empty')
-if [[ -z "$ACCESS_TOKEN" ]]; then
-  echots "WARNING: token refresh failed, skipping cleanup"
-  exit 1
-fi
-auth_header="Authorization: Bearer $ACCESS_TOKEN"
+yt_auth || exit 1
 
 # YouTube timestamps are UTC ISO 8601, so comparing the first 19 characters
 # as strings orders them correctly (and ignores any fractional seconds).
@@ -44,11 +33,8 @@ CUTOFF=$(date -u -v-"${KEEP_DAYS}"d +"%Y-%m-%dT%H:%M:%S")
 OLD=""
 PAGE=""
 while :; do
-  RESPONSE=$(curl -s -G "$API_BASE/liveBroadcasts" -H "$auth_header" \
-    --data-urlencode "part=id,snippet" \
-    --data-urlencode "broadcastStatus=completed" \
-    --data-urlencode "maxResults=50" \
-    ${PAGE:+--data-urlencode "pageToken=$PAGE"})
+  RESPONSE=$(yt_get liveBroadcasts part=id,snippet broadcastStatus=completed \
+    maxResults=50 ${PAGE:+pageToken=$PAGE})
   if [[ "$(echo "$RESPONSE" | jq 'has("items")')" != "true" ]]; then
     echots "WARNING: could not list broadcasts: $(echo "$RESPONSE" | jq -c '.error.message // .')"
     exit 1
@@ -79,13 +65,13 @@ deleted=0
 while IFS=$'\t' read -r id ended title; do
   [[ -n "$id" ]] || continue
   (( deleted < MAX_DELETES )) || break
-  code=$(curl -s -o /dev/null -w "%{http_code}" -X DELETE \
-    "$API_BASE/liveBroadcasts?id=$id" -H "$auth_header")
-  if [[ "$code" == "204" ]]; then
+  # A successful delete returns an empty body; a failure returns an error.
+  err=$(yt_send DELETE "liveBroadcasts?id=$id" || echo "could not reach YouTube")
+  if [[ -z "$err" ]]; then
     echots "deleted $id ($title, ended $ended)"
     deleted=$(( deleted + 1 ))
   else
-    echots "WARNING: deleting $id failed (HTTP $code)"
+    echots "WARNING: deleting $id failed: $(echo "$err" | jq -r '.error.message // .' 2> /dev/null || echo "$err")"
   fi
 done <<< "$OLD"
 

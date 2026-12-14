@@ -7,32 +7,19 @@
 
 set -euo pipefail
 
-ENV_PATH=~/brookcam/brookcam.env
-source "$ENV_PATH"
+source "$(dirname "$0")/lib.sh"
+load_env
+yt_auth || exit 1
 
-API_BASE="https://www.googleapis.com/youtube/v3"
 COUNT="${1:-15}"
 
-ACCESS_TOKEN=$(curl -s -X POST "https://oauth2.googleapis.com/token" \
-  -d "client_id=$YOUTUBE_CLIENT_ID" \
-  -d "client_secret=$YOUTUBE_CLIENT_SECRET" \
-  -d "refresh_token=$YOUTUBE_REFRESH_TOKEN" \
-  -d "grant_type=refresh_token" | jq -r '.access_token // empty')
-[[ -n "$ACCESS_TOKEN" ]] || { echo "token refresh failed"; exit 1; }
-auth_header="Authorization: Bearer $ACCESS_TOKEN"
-
-BROADCASTS=$(curl -s -G "$API_BASE/liveBroadcasts" -H "$auth_header" \
-  --data-urlencode "part=id,snippet,status,contentDetails" \
-  --data-urlencode "broadcastStatus=all" \
-  --data-urlencode "broadcastType=all" \
-  --data-urlencode "maxResults=$COUNT")
+BROADCASTS=$(yt_get liveBroadcasts part=id,snippet,status,contentDetails \
+  broadcastStatus=all broadcastType=all maxResults="$COUNT")
 
 IDS=$(echo "$BROADCASTS" | jq -r '[.items[].id] | join(",")')
 [[ -n "$IDS" ]] || { echo "no broadcasts found"; echo "$BROADCASTS"; exit 1; }
 
-VIDEOS=$(curl -s -G "$API_BASE/videos" -H "$auth_header" \
-  --data-urlencode "part=status,contentDetails" \
-  --data-urlencode "id=$IDS")
+VIDEOS=$(yt_get videos part=status,contentDetails id="$IDS")
 
 echo "Raw video status for the most recent broadcast:"
 echo "$VIDEOS" | jq '.items[0] | {id, status, contentRating: .contentDetails.contentRating}'
