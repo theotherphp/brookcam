@@ -74,6 +74,9 @@ while true; do
     echots "WARNING: Broadcast creation failed, continuing anyway"
   fi
 
+  # Delete finished broadcasts older than a week (they stay public otherwise).
+  bash "$SCRIPT_DIR/cleanup-broadcasts.sh" || echots "WARNING: broadcast cleanup failed"
+
   # Embedding can only be set once the broadcast is live, i.e. after ffmpeg
   # has been sending for a while, so do it in the background.
   bash "$SCRIPT_DIR/ensure-embed.sh" &
