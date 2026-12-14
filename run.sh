@@ -14,9 +14,16 @@ while true; do
     echots "WARNING: Broadcast creation failed, continuing anyway"
   fi
 
+  # Embedding can only be set once the broadcast is live, i.e. after ffmpeg
+  # has been sending for a while, so do it in the background.
+  bash "$SCRIPT_DIR/ensure-embed.sh" &
+  embed_pid=$!
+
   start=$(date +%s)
   bash "$SCRIPT_DIR/brookcam.sh"
   elapsed=$(( $(date +%s) - start ))
+
+  kill "$embed_pid" 2> /dev/null || true
 
   if [[ $elapsed -lt 30 ]]; then
     echots "Stream exited after ${elapsed}s (network or camera issue?), retrying in 5m..."

@@ -135,8 +135,7 @@ BROADCAST_RESPONSE=$(curl -s -X POST "$API_BASE/liveBroadcasts?part=snippet,cont
   },
   "status": {
     "privacyStatus": "$PRIVACY",
-    "selfDeclaredMadeForKids": false,
-    "embeddable": true
+    "selfDeclaredMadeForKids": false
   }
 }
 EOF
@@ -170,40 +169,6 @@ if [[ -z "$BIND_ID" ]]; then
 fi
 
 echots "Broadcast $BROADCAST_ID bound to stream $STREAM_ID"
-
-# --- Allow embedding ---
-
-# liveBroadcasts has no embeddable field (status.embeddable above is silently
-# ignored), so new broadcasts inherit whatever YouTube's default is. Embedding
-# is a property of the underlying video (same ID as the broadcast), so set it
-# via videos.update. videos.update replaces the whole status part, so read the
-# current status first and change only embeddable.
-
-echots "Enabling embedding..."
-
-VIDEO_STATUS=$(curl -s -G "$API_BASE/videos" \
-  -H "$auth_header" \
-  --data-urlencode "part=status" \
-  --data-urlencode "id=$BROADCAST_ID" | jq -c '.items[0].status // empty')
-
-if [[ -z "$VIDEO_STATUS" ]]; then
-  echots "WARNING: Could not read video status; embedding may be disabled."
-else
-  EMBED_BODY=$(jq -n --arg id "$BROADCAST_ID" --argjson status "$VIDEO_STATUS" \
-    '{id: $id, status: ($status | .embeddable = true
-      | {privacyStatus, embeddable, license, publicStatsViewable,
-         selfDeclaredMadeForKids: (.selfDeclaredMadeForKids // false)}
-      | with_entries(select(.value != null)))}')
-  EMBEDDABLE=$(curl -s -X PUT "$API_BASE/videos?part=status" \
-    -H "$auth_header" \
-    -H "Content-Type: application/json" \
-    -d "$EMBED_BODY" | jq -r '.status.embeddable // empty')
-  if [[ "$EMBEDDABLE" == "true" ]]; then
-    echots "Embedding enabled."
-  else
-    echots "WARNING: Failed to enable embedding; check YouTube Studio."
-  fi
-fi
 echots "Title: $BROADCAST_TITLE"
 echots "Privacy: $PRIVACY"
 echots "AutoStart: enabled — YouTube will go live when it detects RTMP input."
