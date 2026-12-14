@@ -120,6 +120,39 @@ The watchdog uses `yt-dlp` to check whether the stream is live. yt-dlp may print
 
 When YouTube closes the RTMP connection on its end, ffmpeg exits with `Broken pipe` errors on the output. This is normal and expected — it just means YouTube dropped the connection. The restart loop in `run.sh` handles it. The `Failed to update header` messages that follow are also harmless (they are ffmpeg trying to finalise an FLV container over a non-seekable network connection).
 
+### Embedding has to be set after the broadcast goes live
+
+The club web page embeds the stream, so every broadcast's video must have **Allow embedding** on. Three things about YouTube make this awkward:
+
+- **The default changed.** Until Dec 14, 2026 new broadcasts came up embeddable. From then on they came up with embedding off, with no announcement and no channel setting to change it (there is no "Allow embedding" in Upload defaults).
+- **YouTube resets the flag at go-live.** Setting the video's `status.embeddable` right after creating the broadcast is accepted, but the flag is reset to the default when the broadcast transitions to live. Set while live, it sticks.
+- **Only the video's flag can be written.** `liveBroadcasts` has no `status.embeddable` (it is silently ignored on insert), and updating `contentDetails.enableEmbed` fails with `invalidEmbedSetting`. `enableEmbed` simply mirrors the video's `status.embeddable`, which is set with `videos.update`.
+
+So `run.sh` starts `ensure-embed.sh` in the background just before ffmpeg. It polls every 15 seconds until the broadcast is live, turns embedding on if it is off, and exits once it has stayed on for about a minute (gives up after 15 minutes if the broadcast never goes live). Its log lines start with `embed:`; a healthy start looks like:
+
+```
+embed: broadcast XXXX is live, checking embedding
+embed: embedding is off on XXXX, turning it on: true
+embed: embedding confirmed on XXXX
+```
+
+If the web page says embedding is disabled:
+
+```bash
+./check-embed.sh        # embedding flags on the 15 most recent broadcasts
+./ensure-embed.sh       # turn it on for the live broadcast now
+```
+
+Or in YouTube Studio: open the live video > Edit > Show more > tick **Allow embedding**. The web page embeds `youtube.com/embed/live_stream?channel=...`, which always shows whatever broadcast is currently live, so a new broadcast needs the flag again.
+
+### Only one run.sh at a time
+
+Two `run.sh` loops fight over the camera and the stream key and create competing broadcasts; on Dec 14, 2026 two were found running (the same day embedding broke, but that turned out to be a separate YouTube change). Possible causes are a second `run.command` started by hand, or a Terminal window restored at login ("Reopen windows when logging back in") alongside the Login Item. The old launchd agents were another, which is why `status.sh` still checks for leftovers.
+
+`run.sh` now takes a lock at `/tmp/brookcam-run.lock` (a directory, since `mkdir` is atomic and macOS has no `flock`) holding its PID. A second copy logs `ERROR: run.sh is already running (pid N), exiting.` and exits. The lock is removed when `run.sh` exits, including when its window is closed; a lock left by a `run.sh` that died without cleaning up is detected by its PID (`Removing stale lock`) and replaced, and `/tmp` is cleared on reboot anyway.
+
+Note that `run.sh` keeps the lock until ffmpeg exits, so killing only `run.sh` does not free it until its ffmpeg is gone too. Closing the window stops both.
+
 ### Running the scripts
 
 - At login, Login Items open `run.command` and `watchdog.command` in Terminal (see "Surviving a reboot" below). Each runs its script in the foreground of its own window, so they can be stopped and restarted independently.
