@@ -15,7 +15,8 @@ Powers the livestream of video at my tennis club
 1. v1.0 used a manually-created (via the Go Live button) livestream.
 1. v2.0 uses a manually-created scheduled livestream with autostart and autostop for less manual intervention.
 1. v3.0 uses the YouTube Data API v3 to automatically create a fresh broadcast each morning. This fixes the "preparing stream" issue that occurred when YouTube's Go Live session got stuck after the overnight gap. See [SETUP.md](SETUP.md) for API configuration.
-1. We disabled DVR recording, and enabled embedding since the video is enabled on the club web page.
+1. We disabled DVR recording, and enabled embedding since the video is embedded on the club web page.
+1. Embedding has to be turned on after each broadcast goes live. In December 2026 new broadcasts started coming up with embedding off, and YouTube resets the setting when a broadcast goes live, so setting it at creation time doesn't stick. The API also rejects the broadcast's own `enableEmbed` setting (`invalidEmbedSetting`). `run.sh` therefore starts `ensure-embed.sh` in the background alongside ffmpeg: it waits for the broadcast to go live, sets the video's `embeddable` flag, and checks it is still on a minute later. Run `./ensure-embed.sh` by hand to fix the live broadcast, and `./check-embed.sh` to see the setting on recent broadcasts.
 
 ## Brookcam uploader
 
