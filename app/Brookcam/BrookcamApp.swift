@@ -4,25 +4,11 @@ import SwiftUI
 struct BrookcamApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @State private var model = AppModel.shared
-    @AppStorage("startStreamingOnOpen") private var startStreamingOnOpen = true
-    @State private var didAutoStart = false
 
     var body: some Scene {
         Window("Brookcam", id: "main") {
             MainView()
                 .environment(model)
-                .task {
-                    await model.checkEncoder()
-                    await model.checkYouTube()
-                    if startStreamingOnOpen, !didAutoStart {
-                        didAutoStart = true
-                        model.startStreaming()
-                    }
-                    #if DEBUG
-                    Task { await model.selfTestYouTubeIfAsked() }
-                    #endif
-                    await model.monitorCamera()
-                }
         }
         .defaultSize(width: 1100, height: 780)
 
@@ -44,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         source.setEventHandler { NSApp.terminate(nil) }
         source.resume()
         sigterm = source
+        Task { await AppModel.shared.launch() }
     }
 
     /// Stop ffmpeg before quitting, or it would keep streaming unsupervised.

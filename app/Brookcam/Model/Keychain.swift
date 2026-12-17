@@ -11,12 +11,16 @@ nonisolated enum Keychain {
         case cameraPassword = "camera-password"
         case youtubeRefreshToken = "youtube-refresh-token"
         case streamKey = "youtube-stream-key"
+        case pushoverToken = "pushover-app-token"
+        case pushoverUser = "pushover-user-key"
 
         var label: String {
             switch self {
             case .cameraPassword: "Brookcam camera password"
             case .youtubeRefreshToken: "Brookcam YouTube sign-in"
             case .streamKey: "Brookcam YouTube stream key"
+            case .pushoverToken: "Brookcam Pushover app token"
+            case .pushoverUser: "Brookcam Pushover user key"
             }
         }
     }

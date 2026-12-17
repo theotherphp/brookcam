@@ -27,9 +27,13 @@ struct MainView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .toolbar {
             ToolbarItem {
-                Button("Watch on YouTube") {}
-                    .disabled(true)
-                    .help("Available once you have signed in to YouTube")
+                Button("Watch on YouTube") {
+                    if let id = UserDefaults.standard.string(forKey: "youtubeChannelID") {
+                        NSWorkspace.shared.open(URL(string: "https://www.youtube.com/channel/\(id)/live")!)
+                    }
+                }
+                .disabled(!model.auth.isSignedIn)
+                .help(model.auth.isSignedIn ? "Opens the channel's live page" : "Available once you have signed in to YouTube")
             }
             ToolbarItem {
                 Button { openSettings() } label: {
@@ -122,7 +126,7 @@ private struct StatusCard: View {
                 }
                 GridRow {
                     Detail(label: "Started", value: startedText)
-                    Detail(label: "Watching now", value: "—")
+                    Detail(label: "Watching now", value: model.isStreaming ? model.viewers.map(String.init) ?? "—" : "—")
                 }
             }
             Spacer(minLength: 0)
@@ -207,32 +211,66 @@ private struct PipelineTile: View {
 }
 
 private struct WatchdogCard: View {
+    @Environment(AppModel.self) private var model
+    @AppStorage("watchdogEnabled") private var enabled = true
+    @AppStorage("watchdogMinutes") private var minutes = 5
+
+    private var active: Bool { enabled && model.isRunning }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Watchdog").font(.headline)
                 Spacer()
-                Text("Off")
+                Text(active ? "On" : "Off")
                     .font(.caption.bold())
+                    .foregroundStyle(active ? Color.white : Color.primary)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(.quaternary, in: .capsule)
+                    .background(active ? AnyShapeStyle(Color.green) : AnyShapeStyle(.quaternary), in: .capsule)
             }
-            Text("Starts checking YouTube once streaming works.")
+            Text(description)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
             HStack(spacing: 4) {
-                ForEach(0..<24, id: \.self) { _ in
+                let history = model.watchdogHistory
+                ForEach(0..<24, id: \.self) { slot in
+                    let index = history.count - 24 + slot
                     RoundedRectangle(cornerRadius: 2)
-                        .fill(.quaternary)
+                        .fill(index >= 0 ? AnyShapeStyle(history[index].health.color) : AnyShapeStyle(.quaternary))
                         .frame(height: 20)
+                        .help(index >= 0 ? "\(history[index].time.formatted(date: .omitted, time: .shortened)): \(history[index].summary)" : "")
                 }
             }
-            .accessibilityLabel("Last 24 checks: none yet")
-            Text("Last 2 hours")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(accessibilitySummary)
+            Text("Last \(span), oldest on the left")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
         .card()
+    }
+
+    private var span: String {
+        let total = 24 * minutes
+        return total % 60 == 0 ? "\(total / 60) hours" : "\(total) minutes"
+    }
+
+    private var description: String {
+        if !enabled { return "Turned off in Settings › Watchdog." }
+        if !model.isRunning { return "Checks YouTube every \(minutes) minutes while streaming." }
+        guard let last = model.watchdogHistory.last else {
+            return "First check in about \(minutes) minutes."
+        }
+        return "\(last.time.formatted(date: .omitted, time: .shortened)): \(last.summary)"
+    }
+
+    private var accessibilitySummary: String {
+        let history = model.watchdogHistory
+        guard !history.isEmpty else { return "No checks yet" }
+        let bad = history.filter { $0.health == .down }.count
+        return "\(history.count) recent checks, \(bad) failed"
     }
 }
 

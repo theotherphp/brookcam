@@ -149,11 +149,45 @@ extension YouTubeAPI {
 
     /// videos.update replaces the whole status part, so the current values
     /// are sent back with only embeddable changed.
-    private func setEmbeddable(_ id: String, _ status: VideoStatus) async throws {
+    func setEmbeddable(_ id: String, _ status: VideoStatus) async throws {
         struct Update: Encodable { var id: String; var status: VideoStatus }
         var status = status
         status.embeddable = true
         try await send("PUT", "videos", ["part": "status"], body: Update(id: id, status: status))
+    }
+
+    /// Reads the status again first, then turns embedding on.
+    func setEmbeddable(_ id: String) async throws {
+        guard let status = try await videoStatus(id) else {
+            throw APIError(status: 404, message: "the live video wasn't found")
+        }
+        try await setEmbeddable(id, status)
+    }
+
+    // MARK: Watchdog
+
+    struct WatchdogStatus: Sendable {
+        var liveBroadcastID: String?
+        /// liveStreams healthStatus: good, ok, bad or noData.
+        var streamHealth: String?
+        var embeddable: Bool?
+        var viewers: Int?
+    }
+
+    /// What the watchdog asks YouTube each check (about 3 quota units).
+    func watchdogStatus(streamID: String?) async throws -> WatchdogStatus {
+        var result = WatchdogStatus()
+        result.liveBroadcastID = try await liveBroadcastID()
+        let streams = try await liveStreams()
+        let stream = streams.first { $0.id == streamID } ?? streams.first
+        result.streamHealth = stream?.status?.healthStatus?.status
+        if let id = result.liveBroadcastID {
+            let page: Page<Video> = try await get("videos", ["part": "status,liveStreamingDetails", "id": id])
+            let video = page.items?.first
+            result.embeddable = video?.status?.embeddable
+            result.viewers = video?.liveStreamingDetails?.concurrentViewers.flatMap(Int.init)
+        }
+        return result
     }
 
     // MARK: Cleanup (cleanup-broadcasts.sh)

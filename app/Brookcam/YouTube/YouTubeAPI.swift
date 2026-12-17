@@ -122,6 +122,8 @@ nonisolated struct Video: Decodable, Sendable {
     var id: String
     var status: VideoStatus?
     var contentDetails: Details?
+    var liveStreamingDetails: LiveDetails?
+    struct LiveDetails: Decodable, Sendable { var concurrentViewers: String? }
     struct Details: Decodable, Sendable {
         var contentRating: Rating?
         struct Rating: Decodable, Sendable { var ytRating: String? }
@@ -157,8 +159,12 @@ nonisolated struct VideoStatus: Codable, Sendable {
 
 extension YouTubeAPI {
     func myChannelTitle() async throws -> String {
+        try await myChannel()?.snippet?.title ?? "YouTube"
+    }
+
+    func myChannel() async throws -> Channel? {
         let page: Page<Channel> = try await get("channels", ["part": "snippet", "mine": "true"])
-        return page.items?.first?.snippet?.title ?? "YouTube"
+        return page.items?.first
     }
 
     /// The channel's reusable streams (each has a stream key).

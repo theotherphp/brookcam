@@ -84,6 +84,9 @@ nonisolated final class FFmpegProcess: @unchecked Sendable {
 
     var pid: Int32 { process.processIdentifier }
 
+    /// True if ffmpeg ended by a signal (killed), not by exiting.
+    var wasSignaled: Bool { !process.isRunning && process.terminationReason == .uncaughtSignal }
+
     /// The last few stderr lines, to explain why it stopped.
     var lastLines: [String] { lock.withLock { recent } }
 

@@ -23,9 +23,16 @@ extension AppModel {
     func startStreaming() {
         guard supervisor == nil else { return }
         phase = .preparing
+        // Without this, macOS may nap Brookcam in the background (delaying its
+        // checks) or put an idle Mac to sleep mid-stream.
+        streamingActivity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiated, .idleSystemSleepDisabled],
+            reason: "Streaming the camera to YouTube")
         supervisor = Task {
             await supervise()
             supervisor = nil
+            if let activity = streamingActivity { ProcessInfo.processInfo.endActivity(activity) }
+            streamingActivity = nil
         }
     }
 
@@ -68,7 +75,7 @@ extension AppModel {
             try? await Task.sleep(for: .seconds(5))   // give YouTube a moment, as run.sh did
             if Task.isCancelled { break }
 
-            let fixEmbedding = UserDefaults.standard.object(forKey: "keepEmbedding") as? Bool ?? true
+            let fixEmbedding = UserDefaults.standard.object(forKey: "keepEmbedding") == nil || UserDefaults.standard.bool(forKey: "keepEmbedding")
             let api = youtube
             let watcher = auth.isSignedIn ? Task {
                 await api.ensureEmbeddable(fix: fixEmbedding) { event in
@@ -179,7 +186,7 @@ extension AppModel {
             log(.degraded, "Couldn't get the YouTube broadcast ready (\(error.localizedDescription)). Streaming anyway.")
         }
 
-        let keepDays = defaults.object(forKey: "keepDays") as? Int ?? 7
+        let keepDays = defaults.object(forKey: "keepDays") == nil ? 7 : max(1, defaults.integer(forKey: "keepDays"))
         do {
             let cleanup = try await youtube.cleanUp(
                 prefix: YouTubeAPI.cleanupPrefix(for: template), keepDays: keepDays, dryRun: false)
@@ -207,7 +214,7 @@ extension AppModel {
         LogFile.append("starting ffmpeg: " + command.redactedCommandLine)
         let status = await process.run()
         ffmpegProcess = nil
-        return Self.explainExit(status, lines: process.lastLines.map(redactor.redact))
+        return Self.explainExit(status, signaled: process.wasSignaled, lines: process.lastLines.map(redactor.redact))
     }
 
     private func show(_ progress: [String: String]) {
@@ -243,7 +250,11 @@ extension AppModel {
     }
 
     /// One line on why ffmpeg ended, from its last messages.
-    nonisolated static func explainExit(_ status: Int32, lines: [String]) -> String {
+    nonisolated static func explainExit(_ status: Int32, signaled: Bool, lines: [String]) -> String {
+        // Warnings ffmpeg prints during normal streaming, never the reason it stopped.
+        let harmless = ["frames duplicated", "color range not set", "failed to update header"]
+        let lines = lines.filter { line in !harmless.contains { line.lowercased().contains($0) } }
+        if signaled, lines.isEmpty { return "ffmpeg was stopped unexpectedly (signal \(status))" }
         let text = lines.joined(separator: "\n").lowercased()
         if text.contains("rtsp"), text.contains("refused") || text.contains("timed out") || text.contains("no route") {
             return "lost the camera"
@@ -253,7 +264,8 @@ extension AppModel {
         }
         if text.contains("401") { return "the camera rejected the password" }
         let last = lines.last(where: { $0.lowercased().contains("error") || $0.lowercased().contains("failed") }) ?? lines.last
-        return last.map { "ffmpeg said “\($0)”" } ?? "ffmpeg exited with status \(status)"
+        return last.map { "ffmpeg said “\($0)”" }
+            ?? (signaled ? "ffmpeg was stopped unexpectedly (signal \(status))" : "ffmpeg exited with status \(status)")
     }
 }
 

@@ -43,4 +43,31 @@ nonisolated enum NetworkCheck {
             queue.asyncAfter(deadline: .now() + seconds) { finish(false) }
         }
     }
+
+    /// Whether the default gateway answers a ping.
+    static func routerAnswers() async -> Bool {
+        await Task.detached {
+            guard let gateway = run("/sbin/route", ["-n", "get", "default"])?
+                .split(separator: "\n")
+                .first(where: { $0.contains("gateway:") })?
+                .split(separator: ":").last?
+                .trimmingCharacters(in: .whitespaces),
+                  !gateway.isEmpty else { return false }
+            return run("/sbin/ping", ["-c", "1", "-t", "2", gateway]) != nil
+        }.value
+    }
+
+    /// Output of a short command, or nil if it failed.
+    private static func run(_ path: String, _ arguments: [String]) -> String? {
+        let process = Process()
+        process.executableURL = URL(filePath: path)
+        process.arguments = arguments
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return nil }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return process.terminationStatus == 0 ? String(decoding: data, as: UTF8.self) : nil
+    }
 }

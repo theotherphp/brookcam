@@ -67,6 +67,16 @@ final class AppModel {
     @ObservationIgnored var retryWait: Task<Void, Never>?
     @ObservationIgnored var restartRequested = false
 
+    // Watchdog state; the logic is in Watchdog.swift.
+    var watchdogHistory: [WatchdogCheck] = []
+    var viewers: Int?
+    @ObservationIgnored var watchdogFailures = 0
+    @ObservationIgnored var downAlertSent = false
+    @ObservationIgnored var signInAlertSent = false
+    @ObservationIgnored var backgroundTasks: [Task<Void, Never>] = []
+    /// Keeps App Nap and idle sleep away while streaming.
+    @ObservationIgnored var streamingActivity: NSObjectProtocol?
+
     var isStreaming: Bool {
         if case .sending = phase { youtubeLive } else { false }
     }
@@ -77,6 +87,7 @@ final class AppModel {
 
     func log(_ health: Health, _ message: String) {
         events.insert(ActivityEvent(time: .now, health: health, message: message), at: 0)
+        if events.count > 500 { events.removeLast(events.count - 500) }
         eventLog.log("\(String(describing: health), privacy: .public): \(message, privacy: .public)")
         LogFile.append("\(health): \(message)")
     }
@@ -104,6 +115,7 @@ final class AppModel {
 
     func signIn() async throws {
         let channel = try await auth.signIn()
+        signInAlertSent = false
         log(.ok, "Signed in to YouTube as \(channel)")
         updateYouTubeTile()
     }
@@ -118,9 +130,12 @@ final class AppModel {
     func checkYouTube() async {
         guard auth.state != .signedOut else { return updateYouTubeTile() }
         do {
-            _ = try await youtube.myChannelTitle()
+            if let channel = try await youtube.myChannel() {
+                UserDefaults.standard.set(channel.id, forKey: "youtubeChannelID")
+            }
         } catch GoogleAuthError.signInExpired {
             log(.down, GoogleAuthError.signInExpired.localizedDescription)
+            alertSignInExpired()
         } catch {
             log(.degraded, "Couldn't check the YouTube sign-in: \(error.localizedDescription)")
         }
@@ -218,8 +233,8 @@ final class AppModel {
         }
     }
 
-    /// Checks the camera now and then every 5 minutes, for as long as the
-    /// main window is open.
+    /// Checks the camera now and then every 5 minutes, for as long as
+    /// Brookcam is open.
     func monitorCamera() async {
         while !Task.isCancelled {
             await checkCamera()

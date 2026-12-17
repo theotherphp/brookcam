@@ -276,9 +276,10 @@ private struct WatchdogSettings: View {
     @AppStorage("notifyRecovered") private var notifyRecovered = true
     @AppStorage("notifyMacRestart") private var notifyMacRestart = false
     @AppStorage("notifySignIn") private var notifySignIn = true
-    // Not saved yet: these go in the Keychain in step 6.
-    @State private var pushoverToken = ""
-    @State private var pushoverUser = ""
+    @State private var pushoverToken = Keychain.read(.pushoverToken)
+    @State private var pushoverUser = Keychain.read(.pushoverUser)
+    @State private var testResult: (ok: Bool, text: String)?
+    @State private var sendingTest = false
 
     var body: some View {
         Form {
@@ -299,13 +300,33 @@ private struct WatchdogSettings: View {
             }
             Section("Pushover alerts") {
                 SecureField("App token", text: $pushoverToken)
+                    .onChange(of: pushoverToken) { _, new in Keychain.write(new, for: .pushoverToken) }
                 SecureField("User or group key", text: $pushoverUser)
+                    .onChange(of: pushoverUser) { _, new in Keychain.write(new, for: .pushoverUser) }
                 Toggle("Also tell me when the stream comes back", isOn: $notifyRecovered)
                 Toggle("Also tell me when the Mac restarts", isOn: $notifyMacRestart)
                 Toggle("Also tell me when YouTube sign-in stops working", isOn: $notifySignIn)
-                Button("Send test alert") {}
-                    .disabled(true)
-                    .help("Arrives in step 6")
+                HStack {
+                    Button("Send test alert") {
+                        sendingTest = true
+                        Task {
+                            do {
+                                try await Pushover.send("Test alert from Brookcam. Alerts are working.")
+                                testResult = (true, "Sent. It should arrive on your phone in a few seconds.")
+                            } catch {
+                                testResult = (false, error.localizedDescription)
+                            }
+                            sendingTest = false
+                        }
+                    }
+                    .disabled(sendingTest || pushoverToken.isEmpty || pushoverUser.isEmpty)
+                    if sendingTest { ProgressView().controlSize(.small) }
+                    if let testResult {
+                        Text(testResult.text)
+                            .foregroundStyle(testResult.ok ? Color.secondary : Color.red)
+                            .textSelection(.enabled)
+                    }
+                }
             }
         }
         .formStyle(.grouped)
@@ -317,6 +338,8 @@ private struct WatchdogSettings: View {
 private struct GeneralSettings: View {
     @AppStorage("startStreamingOnOpen") private var startStreamingOnOpen = true
     @State private var showRecent = false
+    @Environment(AppModel.self) private var model
+    @State private var copiedReport = false
 
     var body: some View {
         Form {
@@ -329,7 +352,19 @@ private struct GeneralSettings: View {
                 Button("Show log in Finder") {
                     NSWorkspace.shared.activateFileViewerSelecting([LogFile.url])
                 }
-                Button("Copy diagnostic report") {}.disabled(true)
+                HStack {
+                    Button("Copy diagnostic report") {
+                        Task {
+                            let report = await model.diagnosticReport()
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(report, forType: .string)
+                            copiedReport = true
+                        }
+                    }
+                    if copiedReport {
+                        Text("Copied. Passwords and keys are left out.").foregroundStyle(.secondary)
+                    }
+                }
                 Button("Check recent broadcasts…") { showRecent = true }
             } header: {
                 Text("Troubleshooting")
