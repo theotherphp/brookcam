@@ -29,7 +29,7 @@ private struct CameraSettings: View {
     var body: some View {
         Form {
             Section {
-                TextField("Address", text: $address, prompt: Text("10.1.10.23"))
+                TextField("Address", text: $address, prompt: Text("192.168.1.50"))
                 TextField("Username", text: $user)
                 SecureField("Password", text: $password)
                     .onChange(of: password) { _, new in
