@@ -130,32 +130,53 @@ private struct VideoSettingsSheet: View {
 // MARK: - YouTube
 
 private struct YouTubeSettings: View {
+    @Environment(AppModel.self) private var model
     @AppStorage("broadcastTitle") private var title = "Brookcam - {date}"
     @AppStorage("broadcastPrivacy") private var privacy = "public"
+    @AppStorage("youtubeStreamID") private var streamID = ""
     @AppStorage("keepEmbedding") private var keepEmbedding = true
     @AppStorage("keepDays") private var keepDays = 7
+    @State private var streams: [LiveStream] = []
+    @State private var streamsError: String?
+    @State private var signInError: String?
+    @State private var confirmSignOut = false
 
     var body: some View {
         Form {
-            Section("YouTube account") {
-                HStack {
-                    Text("Not signed in").foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Sign in with Google") {}
-                        .disabled(true)
-                        .help("Arrives in step 4")
+            Section {
+                account
+                if let signInError {
+                    Text(signInError).foregroundStyle(.red).textSelection(.enabled)
                 }
+            } header: {
+                Text("YouTube account")
             }
-            Section("Broadcast") {
+            Section {
                 TextField("Title", text: $title)
                 Picker("Privacy", selection: $privacy) {
                     Text("Public").tag("public")
                     Text("Unlisted").tag("unlisted")
                 }
-                Picker("Stream key", selection: .constant("")) {
-                    Text("Sign in first").tag("")
+                Picker("Stream key", selection: $streamID) {
+                    if !streams.contains(where: { $0.id == streamID }) {
+                        Text(model.auth.isSignedIn ? (streamsError == nil ? "Loading…" : "Couldn't load") : "Sign in first")
+                            .tag(streamID)
+                    }
+                    ForEach(streams) { stream in
+                        Text("\(stream.snippet?.title ?? stream.id) (key ending …\(String((stream.key ?? "").suffix(4))))")
+                            .tag(stream.id)
+                    }
                 }
-                .disabled(true)
+                .disabled(streams.isEmpty)
+                .onChange(of: streamID) { saveStreamKey() }
+            } header: {
+                Text("Broadcast")
+            } footer: {
+                if let streamsError {
+                    Text(streamsError).foregroundStyle(.red)
+                } else {
+                    Text("{date} becomes today's date, like “Wed Dec 17, 2026”.").foregroundStyle(.secondary)
+                }
             }
             Section("Housekeeping") {
                 Toggle("Keep allowing embedding", isOn: $keepEmbedding)
@@ -170,6 +191,75 @@ private struct YouTubeSettings: View {
             }
         }
         .formStyle(.grouped)
+        .task(id: model.auth.state) { await loadStreams() }
+        .confirmationDialog("Sign out of YouTube on this Mac?", isPresented: $confirmSignOut) {
+            Button("Sign Out", role: .destructive) { model.signOut() }
+        } message: {
+            Text("Brookcam won't be able to start broadcasts until you sign in again. Other computers that use the same YouTube account aren't affected.")
+        }
+    }
+
+    @ViewBuilder private var account: some View {
+        HStack {
+            switch model.auth.state {
+            case .signedOut:
+                Text("Not signed in").foregroundStyle(.secondary)
+                Spacer()
+                Button("Sign in with Google") { signIn() }
+                    .disabled(GoogleClient.current == nil)
+                    .help(GoogleClient.current == nil ? GoogleAuthError.noClient.localizedDescription : "")
+            case .signingIn:
+                ProgressView().controlSize(.small)
+                Text("Finish signing in in your browser…")
+                Spacer()
+                Button("Cancel") { model.auth.cancelSignIn() }
+            case .signedIn(let channel):
+                Label(channel, systemImage: "person.crop.circle.fill")
+                Spacer()
+                Button("Sign Out…") { confirmSignOut = true }
+            case .expired:
+                Label("Sign-in stopped working", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+                Spacer()
+                Button("Sign in again") { signIn() }
+            }
+        }
+    }
+
+    private func signIn() {
+        signInError = nil
+        Task {
+            do { try await model.signIn() } catch GoogleAuthError.cancelled {
+                // The person pressed Cancel; nothing to report.
+            } catch {
+                signInError = error.localizedDescription
+            }
+        }
+    }
+
+    private func loadStreams() async {
+        streamsError = nil
+        guard model.auth.isSignedIn else { streams = []; return }
+        do {
+            streams = try await model.youtube.liveStreams()
+            if streams.isEmpty {
+                streamsError = "This channel has no stream keys. Create one in YouTube Studio."
+            } else if !streams.contains(where: { $0.id == streamID }) {
+                // Like create-broadcast.sh: the stream with the saved key, else the first.
+                let saved = Keychain.read(.streamKey)
+                streamID = (streams.first { $0.key == saved } ?? streams[0]).id
+            }
+            saveStreamKey()
+        } catch {
+            streamsError = "Couldn't load stream keys: \(error.localizedDescription)"
+        }
+    }
+
+    /// The key is kept so ffmpeg can still connect if the API is down.
+    private func saveStreamKey() {
+        if let key = streams.first(where: { $0.id == streamID })?.key {
+            Keychain.write(key, for: .streamKey)
+        }
     }
 }
 

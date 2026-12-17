@@ -9,10 +9,14 @@ nonisolated enum Keychain {
 
     enum Item: String {
         case cameraPassword = "camera-password"
+        case youtubeRefreshToken = "youtube-refresh-token"
+        case streamKey = "youtube-stream-key"
 
         var label: String {
             switch self {
             case .cameraPassword: "Brookcam camera password"
+            case .youtubeRefreshToken: "Brookcam YouTube sign-in"
+            case .streamKey: "Brookcam YouTube stream key"
             }
         }
     }

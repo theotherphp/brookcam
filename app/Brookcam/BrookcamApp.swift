@@ -10,6 +10,7 @@ struct BrookcamApp: App {
                 .environment(model)
                 .task {
                     await model.checkEncoder()
+                    await model.checkYouTube()
                     await model.monitorCamera()
                 }
         }

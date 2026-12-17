@@ -42,6 +42,8 @@ struct ActivityEvent: Identifiable {
 @Observable
 final class AppModel {
     var isStreaming = false
+    let auth = GoogleAuth()
+    var youtube: YouTubeAPI { YouTubeAPI(auth: auth) }
 
     var steps: [PipelineStep] = [
         PipelineStep(id: "Camera", health: .idle, status: "Not checked yet",
@@ -79,6 +81,52 @@ final class AppModel {
                 $0.detail = "Reinstall Brookcam"
             }
             log(.down, "The bundled ffmpeg would not start")
+        }
+    }
+
+    // MARK: YouTube
+
+    func signIn() async throws {
+        let channel = try await auth.signIn()
+        log(.ok, "Signed in to YouTube as \(channel)")
+        updateYouTubeTile()
+    }
+
+    func signOut() {
+        auth.signOut()
+        log(.idle, "Signed out of YouTube on this Mac")
+        updateYouTubeTile()
+    }
+
+    /// Confirms the saved sign-in still works (YouTube answers with the channel).
+    func checkYouTube() async {
+        guard auth.state != .signedOut else { return updateYouTubeTile() }
+        do {
+            _ = try await youtube.myChannelTitle()
+        } catch GoogleAuthError.signInExpired {
+            log(.down, GoogleAuthError.signInExpired.localizedDescription)
+        } catch {
+            log(.degraded, "Couldn't check the YouTube sign-in: \(error.localizedDescription)")
+        }
+        updateYouTubeTile()
+    }
+
+    func updateYouTubeTile() {
+        updateStep("YouTube") {
+            switch auth.state {
+            case .signedOut, .signingIn:
+                $0.health = .idle
+                $0.status = "Not signed in"
+                $0.detail = "Sign in under Settings › YouTube"
+            case .signedIn(let channel):
+                $0.health = .ok
+                $0.status = "Signed in"
+                $0.detail = channel
+            case .expired:
+                $0.health = .down
+                $0.status = "Sign-in stopped working"
+                $0.detail = "Sign in again in Settings › YouTube"
+            }
         }
     }
 

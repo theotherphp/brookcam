@@ -58,6 +58,7 @@
 				B0C0A0000000000000000021 /* Frameworks */,
 				B0C0A0000000000000000022 /* Resources */,
 				B0C0A0000000000000000023 /* Embed ffmpeg */,
+				B0C0A0000000000000000024 /* Embed Google client */,
 			);
 			buildRules = (
 			);
@@ -139,6 +140,26 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
 			shellScript = "# Copy the ffmpeg built by build-ffmpeg.sh into Contents/Helpers and sign it\n# with the app's identity and the hardened runtime. This runs before Xcode\n# signs the app, so the app's signature seals the helper too.\nset -euo pipefail\nsrc=\"$PROJECT_DIR/build/ffmpeg\"\nif [ ! -x \"$src/bin/ffmpeg\" ]; then\n  echo \"error: ffmpeg is not built yet. Run app/build-ffmpeg.sh first.\"\n  exit 1\nfi\nhelper=\"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/ffmpeg\"\nmkdir -p \"$(dirname \"$helper\")\"\ncp -f \"$src/bin/ffmpeg\" \"$helper\"\ncp -f \"$src/COPYING.LGPLv2.1\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/ffmpeg-COPYING.LGPLv2.1.txt\"\nidentity=\"${EXPANDED_CODE_SIGN_IDENTITY:--}\"\ntimestamp=--timestamp=none\nif [ \"$identity\" != \"-\" ] && [ \"$CONFIGURATION\" = Release ]; then timestamp=--timestamp; fi\ncodesign --force --sign \"$identity\" --options runtime \"$timestamp\" \\\n  --identifier \"$PRODUCT_BUNDLE_IDENTIFIER.ffmpeg\" \"$helper\"\n";
+		};
+		B0C0A0000000000000000024 /* Embed Google client */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Embed Google client";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleClient.plist",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "# Write the Google OAuth client (a \"Desktop app\" client from Google Cloud\n# Console, saved as client_secret_*.json at the top of the repo and never\n# committed) into Resources/GoogleClient.plist. Google does not treat a\n# desktop client's secret as confidential; it identifies the app, not the user.\nset -euo pipefail\nshopt -s nullglob\nfiles=(\"$PROJECT_DIR\"/../client_secret_*.json)\nout=\"$SCRIPT_OUTPUT_FILE_0\"\nrm -f \"$out\"\nif [ ${#files[@]} -eq 0 ]; then\n  echo \"warning: No client_secret_*.json in the repo, so YouTube sign-in is disabled in this build.\"\n  exit 0\nfi\nplutil -create xml1 \"$out\"\nplutil -insert GoogleClientID -string \"$(plutil -extract installed.client_id raw -o - \"${files[0]}\")\" \"$out\"\nplutil -insert GoogleClientSecret -string \"$(plutil -extract installed.client_secret raw -o - \"${files[0]}\")\" \"$out\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
