@@ -53,6 +53,7 @@
 				B0C0A0000000000000000020 /* Sources */,
 				B0C0A0000000000000000021 /* Frameworks */,
 				B0C0A0000000000000000022 /* Resources */,
+				B0C0A0000000000000000023 /* Embed ffmpeg */,
 			);
 			buildRules = (
 			);
@@ -111,6 +112,32 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		B0C0A0000000000000000023 /* Embed ffmpeg */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 0;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(PROJECT_DIR)/build/ffmpeg/bin/ffmpeg",
+				"$(PROJECT_DIR)/build/ffmpeg/COPYING.LGPLv2.1",
+			);
+			name = "Embed ffmpeg";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/ffmpeg",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ffmpeg-COPYING.LGPLv2.1.txt",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "# Copy the ffmpeg built by build-ffmpeg.sh into Contents/Helpers and sign it\n# with the app's identity and the hardened runtime. This runs before Xcode\n# signs the app, so the app's signature seals the helper too.\nset -euo pipefail\nsrc=\"$PROJECT_DIR/build/ffmpeg\"\nif [ ! -x \"$src/bin/ffmpeg\" ]; then\n  echo \"error: ffmpeg is not built yet. Run app/build-ffmpeg.sh first.\"\n  exit 1\nfi\nhelper=\"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/ffmpeg\"\nmkdir -p \"$(dirname \"$helper\")\"\ncp -f \"$src/bin/ffmpeg\" \"$helper\"\ncp -f \"$src/COPYING.LGPLv2.1\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/ffmpeg-COPYING.LGPLv2.1.txt\"\nidentity=\"${EXPANDED_CODE_SIGN_IDENTITY:--}\"\ntimestamp=--timestamp=none\nif [ \"$identity\" != \"-\" ] && [ \"$CONFIGURATION\" = Release ]; then timestamp=--timestamp; fi\ncodesign --force --sign \"$identity\" --options runtime \"$timestamp\" \\\n  --identifier \"$PRODUCT_BUNDLE_IDENTIFIER.ffmpeg\" \"$helper\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		B0C0A0000000000000000020 /* Sources */ = {
@@ -172,6 +199,7 @@
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Brookcam-Info.plist";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.video";
@@ -196,6 +224,7 @@
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Brookcam-Info.plist";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.video";

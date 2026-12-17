@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build Brookcam.app.
+# Build Brookcam.app, building the bundled ffmpeg first if needed.
 #
 #   ./build.sh            Debug build
 #   ./build.sh Release    Release build
@@ -21,6 +21,8 @@ else
   echo "No Apple Development certificate on this Mac; signing ad hoc."
   signing=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=)
 fi
+
+./build-ffmpeg.sh
 
 mkdir -p build
 log=build/xcodebuild.log

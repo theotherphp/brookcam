@@ -217,11 +217,25 @@ private struct TodayCard: View {
                         .frame(width: 70, alignment: .leading)
                     Circle().fill(event.health.color).frame(width: 8, height: 8)
                     Text(event.message)
+                        .textSelection(.enabled)
+                }
+                .contextMenu {
+                    Button("Copy") { copy([event]) }
+                    Button("Copy all of today") { copy(events) }
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
+    }
+
+    /// Plain text with the time, ready to paste into a message.
+    private func copy(_ events: [ActivityEvent]) {
+        let text = events.map {
+            "\($0.time.formatted(date: .omitted, time: .standard))  \($0.message)"
+        }.joined(separator: "\n")
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 }
 
