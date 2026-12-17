@@ -46,6 +46,16 @@ struct MainView: View {
 private struct CameraPreview: View {
     @Environment(AppModel.self) private var model
 
+    /// LIVE only when YouTube says so; red is never used to mean live.
+    private var badge: (text: String, color: Color) {
+        switch model.phase {
+        case .stopped: ("STOPPED", .gray)
+        case .blocked, .retrying: ("OFFLINE", .red)
+        case .sending where model.youtubeLive: ("LIVE", .green)
+        default: ("STARTING", .orange)
+        }
+    }
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 10)
@@ -78,13 +88,13 @@ private struct CameraPreview: View {
                             .padding(10)
                     }
                 }
-            Text(model.isStreaming ? "LIVE" : "STOPPED")
+            Text(badge.text)
                 .font(.caption.bold())
                 .tracking(0.5)
                 .foregroundStyle(.white)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
-                .background(model.isStreaming ? Color.green : Color.gray, in: .rect(cornerRadius: 4))
+                .background(badge.color, in: .rect(cornerRadius: 4))
                 .padding(12)
         }
     }
@@ -107,28 +117,38 @@ private struct StatusCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 10) {
                 GridRow {
-                    Detail(label: "Broadcast", value: "—")
-                    Detail(label: "Privacy", value: "—")
+                    Detail(label: "Broadcast", value: model.currentBroadcast?.title ?? "—")
+                    Detail(label: "Privacy", value: model.currentBroadcast?.status?.privacyStatus?.capitalized ?? "—")
                 }
                 GridRow {
-                    Detail(label: "Started", value: "—")
+                    Detail(label: "Started", value: startedText)
                     Detail(label: "Watching now", value: "—")
                 }
             }
             Spacer(minLength: 0)
             HStack {
-                Button(model.isStreaming ? "Stop streaming" : "Start streaming") {}
+                Button(model.isRunning ? "Stop streaming" : "Start streaming") {
+                    model.isRunning ? model.stopStreaming() : model.startStreaming()
+                }
                     .buttonStyle(.borderedProminent)
-                    .tint(model.isStreaming ? .red : .accentColor)
+                    .tint(model.isRunning ? .red : .accentColor)
                     .controlSize(.large)
                     .frame(maxWidth: .infinity)
-                Button("Restart") {}
+                Button("Restart") { model.restartStreaming() }
                     .controlSize(.large)
+                    .disabled(!model.isRunning)
             }
-            .disabled(true)
-            .help("Streaming arrives in step 5")
         }
         .card()
+    }
+}
+
+extension StatusCard {
+    fileprivate var startedText: String {
+        if case .sending(let since) = model.phase {
+            return since.formatted(date: .omitted, time: .shortened)
+        }
+        return "—"
     }
 }
 

@@ -89,13 +89,14 @@ extension YouTubeAPI {
     }
 
     /// Waits for the broadcast to go live, then keeps the video embeddable
-    /// until that has held for a minute. Run it alongside ffmpeg.
+    /// until that has held for a minute. Run it alongside ffmpeg. With
+    /// `fix` false it only reports going live.
     ///
     /// Why after go-live: YouTube resets embeddable to the channel default
     /// when a broadcast goes live (Dec 2026: the default became false), so
     /// setting it at creation doesn't stick. liveBroadcast
     /// contentDetails.enableEmbed can't be written; it mirrors the video's flag.
-    func ensureEmbeddable(report: @Sendable (EmbedEvent) async -> Void) async {
+    func ensureEmbeddable(fix: Bool = true, report: @Sendable (EmbedEvent) async -> Void) async {
         let poll = Duration.seconds(15), timeout = Duration.seconds(900), stableNeeded = 4
         let clock = ContinuousClock(), deadline = clock.now + timeout
         var stable = 0
@@ -107,6 +108,7 @@ extension YouTubeAPI {
                     await report(.live(id))
                     announced = id
                 }
+                if !fix { return }
                 if let status = try? await videoStatus(id) {
                     if status.embeddable == true {
                         stable += 1

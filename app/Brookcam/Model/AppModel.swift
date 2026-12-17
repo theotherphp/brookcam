@@ -41,7 +41,8 @@ struct ActivityEvent: Identifiable {
 /// later steps replace them with live state.
 @Observable
 final class AppModel {
-    var isStreaming = false
+    static let shared = AppModel()
+
     let auth = GoogleAuth()
     var youtube: YouTubeAPI { YouTubeAPI(auth: auth) }
 
@@ -56,6 +57,20 @@ final class AppModel {
                      detail: "Sign in under Settings › YouTube"),
     ]
 
+    // Streaming state; the logic is in Streaming.swift.
+    var phase = StreamPhase.stopped
+    /// YouTube reports the broadcast as live (not just that ffmpeg is sending).
+    var youtubeLive = false
+    var currentBroadcast: Broadcast?
+    @ObservationIgnored var supervisor: Task<Void, Never>?
+    @ObservationIgnored var ffmpegProcess: FFmpegProcess?
+    @ObservationIgnored var retryWait: Task<Void, Never>?
+    @ObservationIgnored var restartRequested = false
+
+    var isStreaming: Bool {
+        if case .sending = phase { youtubeLive } else { false }
+    }
+
     var events: [ActivityEvent] = [
         ActivityEvent(time: .now, health: .idle, message: "Brookcam opened"),
     ]
@@ -63,9 +78,10 @@ final class AppModel {
     func log(_ health: Health, _ message: String) {
         events.insert(ActivityEvent(time: .now, health: health, message: message), at: 0)
         eventLog.log("\(String(describing: health), privacy: .public): \(message, privacy: .public)")
+        LogFile.append("\(health): \(message)")
     }
 
-    private func updateStep(_ id: String, _ change: (inout PipelineStep) -> Void) {
+    func updateStep(_ id: String, _ change: (inout PipelineStep) -> Void) {
         guard let i = steps.firstIndex(where: { $0.id == id }) else { return }
         change(&steps[i])
     }
@@ -213,16 +229,44 @@ final class AppModel {
 
 
     var health: Health {
+        switch phase {
+        case .blocked: return .down
+        case .retrying: return .degraded
+        case .stopped: return .idle
+        default: break
+        }
         if steps.contains(where: { $0.health == .down }) { return .down }
         if steps.contains(where: { $0.health == .degraded }) { return .degraded }
-        return isStreaming ? .ok : .idle
+        return isStreaming ? .ok : .degraded
     }
 
-    var headline: String { isStreaming ? "Live on YouTube" : "Not streaming" }
+    var headline: String {
+        switch phase {
+        case .stopped: "Not streaming"
+        case .blocked: "Can't start"
+        case .waitingForNetwork: "Waiting for the network"
+        case .preparing: "Starting"
+        case .sending: youtubeLive ? "Live on YouTube" : "Starting"
+        case .retrying: "Reconnecting"
+        }
+    }
 
     var subheadline: String {
-        isStreaming
-            ? "Nothing needs your attention."
-            : "Nothing is being sent to YouTube. Streaming arrives in a later step."
+        switch phase {
+        case .stopped:
+            "Nothing is being sent to YouTube."
+        case .blocked(let why):
+            "Brookcam can't start streaming: \(why)"
+        case .waitingForNetwork:
+            "Checking that YouTube and the camera both answer before starting."
+        case .preparing:
+            "Getting today's YouTube broadcast ready."
+        case .sending:
+            youtubeLive
+                ? (health == .ok ? "Nothing needs your attention." : "Streaming, but something below needs a look.")
+                : "Sending video. YouTube usually shows it as live within a minute."
+        case .retrying(let at, let reason):
+            "The stream stopped (\(reason)). Trying again at \(at.formatted(date: .omitted, time: .shortened))."
+        }
     }
 }

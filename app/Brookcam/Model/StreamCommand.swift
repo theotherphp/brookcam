@@ -25,6 +25,13 @@ nonisolated struct StreamCommand: Sendable {
         arguments(input: inputURL, output: outputURL)
     }
 
+    /// What Brookcam runs: the command above, plus a progress report every
+    /// 5 s on stdout for the Encoder tile. That only reports; it changes
+    /// nothing about the video.
+    func streamingArguments() -> [String] {
+        ["-progress", "pipe:1", "-stats_period", "5"] + arguments()
+    }
+
     /// The command with the camera password and stream key replaced, safe to
     /// paste into an email or a log.
     var redactedCommandLine: String {
@@ -59,7 +66,9 @@ nonisolated struct StreamCommand: Sendable {
             "-max_delay", "500000",
             "-analyzeduration", "5000000",
             "-probesize", "5000000",
-            "-thread_queue_size", "2048",
+            // brookcam.sh also had -thread_queue_size 2048 here. ffmpeg 9 made
+            // that an output-only option (inputs have their own threads and
+            // queues now), and as an input option it stops ffmpeg from starting.
             "-i", input,
             // YouTube requires an audio track, so send silence.
             "-f", "lavfi",

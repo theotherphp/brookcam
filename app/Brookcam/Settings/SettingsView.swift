@@ -326,13 +326,15 @@ private struct GeneralSettings: View {
                 AutoLoginRow()
             }
             Section {
-                Button("Show log in Finder") {}.disabled(true)
+                Button("Show log in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([LogFile.url])
+                }
                 Button("Copy diagnostic report") {}.disabled(true)
                 Button("Check recent broadcasts…") { showRecent = true }
             } header: {
                 Text("Troubleshooting")
             } footer: {
-                Text("The full log keeps 30 days. Passwords and the stream key are never written to it.")
+                Text("The log is in ~/Library/Logs/Brookcam. Passwords and the stream key are never written to it.")
                     .foregroundStyle(.secondary)
             }
         }
