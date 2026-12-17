@@ -20,7 +20,7 @@ extension AppModel {
         r.append("")
         r.append("== This Mac ==")
         r.append("Brookcam \(info["CFBundleShortVersionString"] ?? "?") (\(info["CFBundleVersion"] ?? "?")), ffmpeg \(await FFmpeg.version() ?? "MISSING")")
-        r.append("macOS \(ProcessInfo.processInfo.operatingSystemVersionString), up \(uptime)")
+        r.append("macOS \(ProcessInfo.processInfo.operatingSystemVersionString.replacingOccurrences(of: "Version ", with: "")), up \(uptime)")
         r.append("Open at login: \(SMAppService.mainApp.status == .enabled ? "on" : "off"); start streaming on open: \(yn("startStreamingOnOpen"))")
         let scan = await Task.detached { StreamConflicts.scan() }.value
         r.append("Other streamers: \(scan.blocking ?? "none")\(scan.orphans.isEmpty ? "" : "; orphaned ffmpeg \(scan.orphans)")")
@@ -34,11 +34,18 @@ extension AppModel {
         r.append("")
         r.append("== Settings ==")
         r.append("Camera: \(d.string(forKey: CameraConfig.addressKey) ?? "?") as \(d.string(forKey: CameraConfig.userKey) ?? CameraConfig.defaultUser), password \(set(.cameraPassword))")
-        r.append("YouTube: \(auth.state), stream \(d.string(forKey: "youtubeStreamID") ?? "none"), key \(set(.streamKey))")
+        let account = switch auth.state {
+        case .signedIn(let channel): "signed in as \(channel)"
+        case .signingIn: "signing in"
+        case .signedOut: "not signed in"
+        case .expired: "SIGN-IN EXPIRED"
+        }
+        r.append("YouTube: \(account), stream \(d.string(forKey: "youtubeStreamID") ?? "none"), key \(set(.streamKey))")
         r.append("Broadcast title \(d.string(forKey: "broadcastTitle") ?? "Brookcam - {date}"), privacy \(d.string(forKey: "broadcastPrivacy") ?? "public"), keep embedding \(yn("keepEmbedding")), delete after \(d.object(forKey: "keepDays") as? Int ?? 7) days")
         r.append("Watchdog \(yn("watchdogEnabled")) every \(d.object(forKey: "watchdogMinutes") as? Int ?? 5) min, restart \(yn("restartWhenDown")), alert after \(d.object(forKey: "alertAfter") as? Int ?? 3), Pushover token \(set(.pushoverToken)), user key \(set(.pushoverUser))")
         r.append("")
         r.append("== Watchdog checks ==")
+        if watchdogHistory.isEmpty { r.append("none yet (the first check is a few minutes after streaming starts)") }
         r += watchdogHistory.suffix(12).map { "\($0.time.formatted(date: .omitted, time: .shortened))  \($0.health)  \($0.summary)" }
         r.append("")
         r.append("== Today (newest first) ==")
