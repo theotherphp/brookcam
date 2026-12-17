@@ -1,4 +1,8 @@
 brookcam.env
+.envrc
 client_secret_*.json
 *.rtf
 .DS_Store
+!app/Brookcam/Credits.rtf
+app/build/
+xcuserdata/
