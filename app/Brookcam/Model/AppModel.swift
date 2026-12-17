@@ -45,7 +45,7 @@ final class AppModel {
 
     var steps: [PipelineStep] = [
         PipelineStep(id: "Camera", health: .idle, status: "Not checked yet",
-                     detail: "Set the camera address in Settings › Camera"),
+                     detail: "Grabs a frame every 5 minutes"),
         PipelineStep(id: "Encoder", health: .idle, status: "Stopped",
                      detail: "Checking ffmpeg…"),
         PipelineStep(id: "Internet", health: .idle, status: "Not checked yet",
@@ -82,27 +82,46 @@ final class AppModel {
         }
     }
 
-    #if DEBUG
-    /// Step 2 check that the Local Network permission is attributed to
-    /// Brookcam: launch with `--args -probeLocalNetwork <LAN host>` and the
-    /// bundled ffmpeg opens an RTSP connection to port 554 on that host.
-    /// "No route to host" means the permission is denied; "Connection refused"
-    /// or an RTSP error means the connection got through.
-    func probeLocalNetworkIfAsked() async {
-        guard let host = UserDefaults.standard.string(forKey: "probeLocalNetwork") else { return }
-        log(.idle, "Local network probe: connecting to \(host):554 from ffmpeg")
-        let out = try? await FFmpeg.run([
-            "-hide_banner", "-loglevel", "error",
-            "-rtsp_transport", "tcp", "-timeout", "3000000",
-            "-i", "rtsp://\(host):554/", "-frames:v", "1", "-f", "null", "-",
-        ])
-        let lines = (out?.text ?? "could not run ffmpeg").split(separator: "\n")
-        let line = lines.last(where: { $0.contains("rror") || $0.contains("route") }) ?? lines.last ?? "no output"
-        let blocked = line.contains("No route to host")
-        log(blocked ? .down : .ok,
-            "Local network probe: \(blocked ? "BLOCKED" : "got through") (exit \(out?.status ?? -1)): \(line)")
+    // MARK: Camera
+
+    /// The latest frame from the camera, for the main window.
+    var snapshot: NSImage?
+    var lastCameraCheck: CameraCheck.Result?
+    var isCheckingCamera = false
+
+    /// Grabs a frame and updates the Camera tile and the snapshot. Logs to
+    /// Today only when the result changes, so a 24/7 check doesn't flood it.
+    func checkCamera() async {
+        guard !isCheckingCamera else { return }
+        isCheckingCamera = true
+        defer { isCheckingCamera = false }
+        updateStep("Camera") { $0.status = "Checking…" }
+
+        let previous = lastCameraCheck
+        let result = await CameraCheck.run(.load())
+        lastCameraCheck = result
+        if let jpeg = result.jpeg { snapshot = NSImage(data: jpeg) }
+
+        let time = result.time.formatted(date: .omitted, time: .shortened)
+        updateStep("Camera") {
+            $0.health = result.ok ? .ok : .down
+            $0.status = result.ok ? "Sending video" : "Not working"
+            $0.detail = result.ok ? "\(result.video ?? "Low-res feed") · checked \(time)" : result.summary
+        }
+        if previous?.ok != result.ok || previous?.summary != result.summary {
+            log(result.ok ? .ok : .down, result.ok ? "Camera: \(result.summary)" : "Camera problem: \(result.summary)")
+        }
     }
-    #endif
+
+    /// Checks the camera now and then every 5 minutes, for as long as the
+    /// main window is open.
+    func monitorCamera() async {
+        while !Task.isCancelled {
+            await checkCamera()
+            try? await Task.sleep(for: .seconds(5 * 60))
+        }
+    }
+
 
     var health: Health {
         if steps.contains(where: { $0.health == .down }) { return .down }

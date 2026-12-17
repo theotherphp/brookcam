@@ -19,21 +19,26 @@ struct SettingsView: View {
 // MARK: - Camera
 
 private struct CameraSettings: View {
-    @AppStorage("cameraAddress") private var address = ""
-    @AppStorage("cameraUser") private var user = "admin"
-    // Not saved yet: passwords go in the Keychain in step 3.
-    @State private var password = ""
+    @Environment(AppModel.self) private var model
+    @AppStorage(CameraConfig.addressKey) private var address = ""
+    @AppStorage(CameraConfig.userKey) private var user = CameraConfig.defaultUser
+    @State private var password = Keychain.read(.cameraPassword)
+    @State private var passwordSaved = true
     @State private var showVideoSettings = false
 
     var body: some View {
         Form {
             Section {
-                TextField("Address", text: $address, prompt: Text("192.168.1.50"))
+                TextField("Address", text: $address, prompt: Text("10.1.10.23"))
                 TextField("Username", text: $user)
                 SecureField("Password", text: $password)
+                    .onChange(of: password) { _, new in
+                        passwordSaved = Keychain.write(new, for: .cameraPassword)
+                    }
             } footer: {
-                Text("The password will be kept in the Keychain.")
-                    .foregroundStyle(.secondary)
+                Text(passwordSaved ? "The password is kept in the Keychain."
+                                   : "Couldn't save the password in the Keychain.")
+                    .foregroundStyle(passwordSaved ? Color.secondary : Color.red)
             }
             Section {
                 LabeledContent("Video settings") {
@@ -45,11 +50,33 @@ private struct CameraSettings: View {
                 }
             }
             Section {
-                HStack {
-                    Button("Test camera") {}
-                        .disabled(true)
-                    Text("Grabs one frame from the camera. Arrives in step 3.")
-                        .foregroundStyle(.secondary)
+                HStack(spacing: 12) {
+                    Button("Test camera") {
+                        Task { await model.checkCamera() }
+                    }
+                    .disabled(model.isCheckingCamera || address.isEmpty)
+                    if model.isCheckingCamera {
+                        ProgressView().controlSize(.small)
+                        Text("Getting one frame from the camera…")
+                            .foregroundStyle(.secondary)
+                    } else if let check = model.lastCameraCheck {
+                        Image(systemName: check.ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
+                            .foregroundStyle(check.ok ? Color.green : Color.red)
+                        Text(check.summary)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("Grabs one frame from the camera.")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if let check = model.lastCameraCheck, check.ok, let snapshot = model.snapshot {
+                    Image(nsImage: snapshot)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(maxHeight: 160)
+                        .clipShape(.rect(cornerRadius: 6))
+                        .frame(maxWidth: .infinity)
                 }
             }
         }
@@ -57,7 +84,7 @@ private struct CameraSettings: View {
         .sheet(isPresented: $showVideoSettings) {
             VideoSettingsSheet(command: StreamCommand(
                 cameraHost: address.isEmpty ? "CAMERA" : address,
-                cameraUser: user, cameraPassword: password, streamKey: ""))
+                cameraUser: user, cameraPassword: "", streamKey: ""))
         }
     }
 }

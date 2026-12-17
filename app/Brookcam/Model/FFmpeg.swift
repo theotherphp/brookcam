@@ -10,11 +10,13 @@ nonisolated enum FFmpeg {
     struct Output: Sendable {
         var status: Int32
         var text: String
+        var timedOut = false
     }
 
     /// Runs ffmpeg to completion and returns its exit status and combined
     /// stdout/stderr. For short jobs only; streaming gets its own supervisor.
-    static func run(_ arguments: [String]) async throws -> Output {
+    /// Past `timeout` ffmpeg is stopped and `timedOut` is set.
+    static func run(_ arguments: [String], timeout: Duration = .seconds(30)) async throws -> Output {
         try await Task.detached {
             let process = Process()
             process.executableURL = url
@@ -24,11 +26,21 @@ nonisolated enum FFmpeg {
             process.standardOutput = pipe
             process.standardError = pipe
             try process.run()
+
+            let watchdog = Task.detached {
+                try await Task.sleep(for: timeout)
+                guard process.isRunning else { return false }
+                process.terminate()
+                return true
+            }
             // Drain the pipe before waiting, or a chatty ffmpeg fills it and blocks.
             let data = try pipe.fileHandleForReading.readToEnd() ?? Data()
             process.waitUntilExit()
+            watchdog.cancel()
+            let timedOut = (try? await watchdog.value) ?? false
             return Output(status: process.terminationStatus,
-                          text: String(decoding: data, as: UTF8.self))
+                          text: String(decoding: data, as: UTF8.self),
+                          timedOut: timedOut)
         }.value
     }
 

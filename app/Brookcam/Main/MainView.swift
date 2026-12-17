@@ -52,12 +52,31 @@ private struct CameraPreview: View {
                 .fill(.quaternary)
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .overlay {
-                    VStack(spacing: 6) {
-                        Image(systemName: "video.slash")
-                            .font(.largeTitle)
-                        Text("No picture yet")
+                    if let snapshot = model.snapshot {
+                        Image(nsImage: snapshot)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                    } else {
+                        VStack(spacing: 6) {
+                            Image(systemName: "video.slash")
+                                .font(.largeTitle)
+                            Text(model.isCheckingCamera ? "Getting a picture…" : "No picture yet")
+                        }
+                        .foregroundStyle(.secondary)
                     }
-                    .foregroundStyle(.secondary)
+                }
+                .clipShape(.rect(cornerRadius: 10))
+                .overlay(alignment: .bottomTrailing) {
+                    if let check = model.lastCameraCheck, model.snapshot != nil {
+                        Text(check.ok ? "Snapshot \(check.time.formatted(date: .omitted, time: .shortened))"
+                                      : "Old snapshot: camera not answering")
+                            .font(.caption)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(.black.opacity(0.55), in: .rect(cornerRadius: 4))
+                            .padding(10)
+                    }
                 }
             Text(model.isStreaming ? "LIVE" : "STOPPED")
                 .font(.caption.bold())

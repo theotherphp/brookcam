@@ -10,9 +10,7 @@ struct BrookcamApp: App {
                 .environment(model)
                 .task {
                     await model.checkEncoder()
-                    #if DEBUG
-                    await model.probeLocalNetworkIfAsked()
-                    #endif
+                    await model.monitorCamera()
                 }
         }
         .defaultSize(width: 1100, height: 780)

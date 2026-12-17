@@ -4,7 +4,7 @@ import Foundation
 /// These values are fixed on purpose: they are what keeps YouTube from
 /// dropping the stream, and the low-res feed keeps faces unrecognisable.
 /// The Video settings sheet shows them read-only.
-struct StreamCommand {
+nonisolated struct StreamCommand: Sendable {
     var cameraHost: String
     var cameraUser: String
     var cameraPassword: String
@@ -31,6 +31,18 @@ struct StreamCommand {
         let input = "rtsp://\(cameraUser):REDACTED@\(cameraHost):554/\(Self.cameraPath)"
         let args = arguments(input: input, output: Self.ingestBase + "REDACTED")
         return (["ffmpeg"] + args).map(Self.shellQuoted).joined(separator: " ")
+    }
+
+    /// Removes the camera password and stream key from ffmpeg's output, which
+    /// echoes the input URL on every error (like `redact` in lib.sh).
+    func redact(_ text: String) -> String {
+        var t = text.replacing(/(rtsp:\/\/[^:\/@\s]+):[^@\s]+@/) { "\($0.1):REDACTED@" }
+        t = t.replacing(/(rtmp:\/\/\S*\/live2\/)\S+/) { "\($0.1)REDACTED" }
+        let encoded = cameraPassword.addingPercentEncoding(withAllowedCharacters: .urlPasswordAllowed)
+        for secret in [cameraPassword, encoded ?? "", streamKey] where secret.count >= 3 {
+            t = t.replacingOccurrences(of: secret, with: "REDACTED")
+        }
+        return t
     }
 
     private func arguments(input: String, output: String) -> [String] {
