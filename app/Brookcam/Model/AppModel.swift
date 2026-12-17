@@ -111,6 +111,47 @@ final class AppModel {
         updateYouTubeTile()
     }
 
+    #if DEBUG
+    /// `open Brookcam.app --args -selfTest youtube`: exercises the broadcast
+    /// code without changing anything on YouTube, logging each result.
+    /// prepareBroadcast and ensureEmbeddable only run when they can't change
+    /// anything: a broadcast is already live (so it is reused) and its video
+    /// is already embeddable (so it is only read).
+    func selfTestYouTubeIfAsked() async {
+        guard UserDefaults.standard.string(forKey: "selfTest") == "youtube" else { return }
+        let api = youtube
+        let template = UserDefaults.standard.string(forKey: "broadcastTitle") ?? "Brookcam - {date}"
+        log(.idle, "Self-test: title would be “\(YouTubeAPI.title(from: template))”, cleanup prefix “\(YouTubeAPI.cleanupPrefix(for: template))”")
+        do {
+            let recent = try await api.recentBroadcasts(count: 5)
+            for r in recent {
+                log(.idle, "Self-test: recent \(r.broadcast.title) [\(r.broadcast.status?.lifeCycleStatus ?? "?")] embeddable=\(r.embeddable.map(String.init) ?? "?") started=\(r.started.map { $0.formatted() } ?? "?")")
+            }
+            let cleanup = try await api.cleanUp(prefix: YouTubeAPI.cleanupPrefix(for: template), keepDays: 7, dryRun: true)
+            log(.idle, "Self-test: cleanup dry run: \(cleanup.due.count) due: \(cleanup.due.prefix(3).map(\.title))")
+            guard let live = try await api.liveBroadcastID() else {
+                log(.degraded, "Self-test: nothing is live, so prepareBroadcast and ensureEmbeddable were skipped")
+                return
+            }
+            let prepared = try await api.prepareBroadcast(
+                title: YouTubeAPI.title(from: template), privacy: "public",
+                streamID: UserDefaults.standard.string(forKey: "youtubeStreamID"))
+            log(prepared.reused && prepared.broadcast.id == live ? .ok : .down,
+                "Self-test: prepareBroadcast reused=\(prepared.reused) id matches live=\(prepared.broadcast.id == live)")
+            guard recent.first(where: { $0.id == live })?.embeddable == true else {
+                log(.degraded, "Self-test: live video isn't embeddable, so ensureEmbeddable was skipped")
+                return
+            }
+            await api.ensureEmbeddable { event in
+                await MainActor.run { self.log(.idle, "Self-test: embed event \(event)") }
+            }
+            log(.ok, "Self-test: done")
+        } catch {
+            log(.down, "Self-test failed: \(error.localizedDescription)")
+        }
+    }
+    #endif
+
     func updateYouTubeTile() {
         updateStep("YouTube") {
             switch auth.state {

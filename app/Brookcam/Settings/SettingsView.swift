@@ -316,6 +316,7 @@ private struct WatchdogSettings: View {
 
 private struct GeneralSettings: View {
     @AppStorage("startStreamingOnOpen") private var startStreamingOnOpen = true
+    @State private var showRecent = false
 
     var body: some View {
         Form {
@@ -327,7 +328,7 @@ private struct GeneralSettings: View {
             Section {
                 Button("Show log in Finder") {}.disabled(true)
                 Button("Copy diagnostic report") {}.disabled(true)
-                Button("Check recent broadcasts…") {}.disabled(true)
+                Button("Check recent broadcasts…") { showRecent = true }
             } header: {
                 Text("Troubleshooting")
             } footer: {
@@ -336,5 +337,6 @@ private struct GeneralSettings: View {
             }
         }
         .formStyle(.grouped)
+        .sheet(isPresented: $showRecent) { RecentBroadcastsSheet() }
     }
 }

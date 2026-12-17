@@ -11,6 +11,9 @@ struct BrookcamApp: App {
                 .task {
                     await model.checkEncoder()
                     await model.checkYouTube()
+                    #if DEBUG
+                    Task { await model.selfTestYouTubeIfAsked() }
+                    #endif
                     await model.monitorCamera()
                 }
         }
